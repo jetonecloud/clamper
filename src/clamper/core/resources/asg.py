@@ -21,6 +21,10 @@ scaling to zero **terminates** the group's instances. That is Auto Scaling's
 behaviour, not Clamper's, and it is why only the group's sizes are
 restorable. Anything holding state on those instances loses it. A group
 whose instances are not disposable should carry `clamper:protect`.
+
+A group behind an EKS managed node group is reported, never clamped: EKS
+owns it and resets it to the node group's sizes. `eks-nodegroup` is the
+action for those.
 """
 
 from __future__ import annotations
@@ -40,6 +44,10 @@ from clamper.core.resources.base import (
     tag_map,
 )
 from clamper.core.session import Clients
+
+#: The tags EKS puts on the Auto Scaling group behind a managed node group.
+EKS_NODEGROUP_TAG = "eks:nodegroup-name"
+EKS_CLUSTER_TAG = "eks:cluster-name"
 
 
 @register
@@ -67,6 +75,24 @@ class AutoScalingGroupHandler(Handler):
         instances = group.get("Instances") or []
         price = self._price(instances)
         description = f"min {minimum} / desired {desired} / max {maximum}"
+
+        if EKS_NODEGROUP_TAG in tags:
+            # EKS owns this group and puts it back to the node group's own
+            # sizes, so a clamp here would be reported as done and then undone
+            # by EKS, with the release fighting it too. The node group is where
+            # the clamp holds.
+            owner = f"{tags.get(EKS_CLUSTER_TAG) or '?'}/{tags[EKS_NODEGROUP_TAG]}"
+            return self.unclampable(
+                target_id=name,
+                region=region,
+                description=description,
+                tags=tags,
+                reason=(
+                    f"owned by EKS node group {owner}, which resets its sizes; "
+                    f"enable eks-nodegroup and clamp the node group instead"
+                ),
+                price=price,
+            )
 
         if desired == 0 and minimum == 0:
             return self.unclampable(

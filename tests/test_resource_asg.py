@@ -80,6 +80,26 @@ def test_a_group_already_at_zero_is_reported_not_clamped(
     assert candidate.reason == "already at zero"
 
 
+def test_a_group_behind_an_eks_node_group_is_reported_not_clamped(
+    clients_moto: Any, moto_autoscaling: Any, moto_ec2: Any
+) -> None:
+    """EKS resets its own group to the node group's sizes, so a clamp here
+    would be reported as done and then quietly undone."""
+    make_group(
+        moto_autoscaling,
+        moto_ec2,
+        tags={
+            "clamper:managed": "true",
+            "eks:cluster-name": "prod",
+            "eks:nodegroup-name": "workers",
+        },
+    )
+    candidate = discover_one(ACTION, clients_moto, REGION, "web")
+    assert candidate.clampable is False
+    assert "owned by EKS node group prod/workers" in candidate.reason
+    assert "eks-nodegroup" in candidate.reason
+
+
 def test_the_group_price_sums_its_instances(
     clients_moto: Any, moto_autoscaling: Any, moto_ec2: Any
 ) -> None:
