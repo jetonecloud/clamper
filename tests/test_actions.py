@@ -78,6 +78,7 @@ def test_the_shipped_registry_loads() -> None:
         "lambda-function",
         "sagemaker-notebook",
         "redshift-cluster",
+        "eks-nodegroup",
     }
 
 
@@ -103,6 +104,7 @@ def test_the_shipped_registry_is_the_documented_set() -> None:
         "start_notebook_instance",
         "pause_cluster",
         "resume_cluster",
+        "update_nodegroup_config",
     }
 
 
@@ -420,6 +422,7 @@ def test_an_identifier_pattern_that_does_not_compile_is_refused() -> None:
         ("lambda-function", "retry-loop", "arn:aws:lambda:us-east-1:999999999999:function:x"),
         ("sagemaker-notebook", "research", "research--"),
         ("redshift-cluster", "warehouse-1", "Warehouse--1"),
+        ("eks-nodegroup", "prod/workers-1", "prod/workers/extra"),
     ],
 )
 def test_every_shipped_action_validates_its_identifiers(

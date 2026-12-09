@@ -270,6 +270,11 @@ def _selector_arn(action: Action, account: str, resource_id: str) -> str:
     if action.id == "ecs-service":
         # `<cluster>/<service>` is already the tail of an ECS service ARN.
         return pattern[: -len("*/*")] + resource_id
+    if action.id == "eks-nodegroup":
+        # `<cluster>/<nodegroup>`, then the node group's UUID, which EKS
+        # assigns at creation and which no config knows. The wildcard stays
+        # for that last segment only.
+        return pattern[: -len("*/*/*")] + resource_id + "/*"
     return pattern[:-1] + resource_id
 
 

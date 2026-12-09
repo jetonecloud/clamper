@@ -108,6 +108,17 @@ def test_selectors_are_granted_by_explicit_arn() -> None:
     assert "Condition" not in found["Ec2InstanceSelected"]
 
 
+def test_a_selected_node_group_is_granted_with_its_uuid_left_open() -> None:
+    """A node group ARN ends in a UUID EKS assigns, which no config knows."""
+    policy = enforcer_policy(
+        config("targets:\n  selectors:\n    - type: eks-nodegroup\n      ids: [prod/workers]\n"),
+        ACCOUNT,
+    )
+    assert statements(policy)["EksNodegroupSelected"]["Resource"] == [
+        f"arn:aws:eks:*:{ACCOUNT}:nodegroup/prod/workers/*"
+    ]
+
+
 def test_the_ledger_can_be_written_but_never_pruned() -> None:
     ledger = statements(enforcer_policy(config(), ACCOUNT))["Ledger"]
     assert ledger["Action"] == ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"]

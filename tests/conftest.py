@@ -178,6 +178,11 @@ def moto_redshift(aws_client: Callable[[str], Any]) -> Any:
 
 
 @pytest.fixture()
+def moto_eks(aws_client: Callable[[str], Any]) -> Any:
+    return aws_client("eks")
+
+
+@pytest.fixture()
 def moto_dynamodb(aws_client: Callable[[str], Any]) -> Any:
     return aws_client("dynamodb")
 

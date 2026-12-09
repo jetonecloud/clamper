@@ -483,7 +483,7 @@ def test_the_actuator_allowlist_is_the_registrys() -> None:
 
 
 def test_the_allowlist_is_pinned() -> None:
-    """Fourteen calls. Widening this has to be a deliberate edit to a test,
+    """Fifteen calls. Widening this has to be a deliberate edit to a test,
     which is a diff somebody reviews."""
     assert load_registry().methods == {
         "stop_instances",
@@ -500,6 +500,7 @@ def test_the_allowlist_is_pinned() -> None:
         "start_notebook_instance",
         "pause_cluster",
         "resume_cluster",
+        "update_nodegroup_config",
     }
 
 

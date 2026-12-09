@@ -13,6 +13,7 @@ from clamper.core.resources import (
     asg,  # noqa: F401  - imported to register
     ec2,  # noqa: F401  - imported to register
     ecs,  # noqa: F401  - imported to register
+    eks,  # noqa: F401  - imported to register
     lambda_,  # noqa: F401  - imported to register
     rds,  # noqa: F401  - imported to register
     redshift,  # noqa: F401  - imported to register

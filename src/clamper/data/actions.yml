@@ -389,3 +389,54 @@ actions:
         Reserved nodes bill whether the cluster is paused or not. Redshift
         Serverless workgroups cannot be paused and are listed by `clamper
         plan` as not clamped.
+
+  - id: eks-nodegroup
+    title: EKS node group
+    client: eks
+    # The target id is `<cluster>/<nodegroup>`, as ECS's is `<cluster>/<service>`:
+    # a node group's identity is the pair, and a release months later should
+    # need no rediscovery to know which cluster it was in.
+    identifier: nodegroupName
+    identifier_pattern: '^[0-9A-Za-z][A-Za-z0-9_-]{0,99}/[0-9A-Za-z][A-Za-z0-9_-]{0,62}$'
+    arn_pattern: "arn:aws:eks:*:{account}:nodegroup/*/*/*"
+    tag_condition: "aws:ResourceTag/"
+    reversible: true
+    discover:
+      # DescribeNodegroup returns the node group's tags inline.
+      - eks:ListClusters
+      - eks:ListNodegroups
+      - eks:DescribeNodegroup
+    records:
+      - min_size
+      - max_size
+      - desired_size
+    clamp:
+      # Managed node groups only. The nodes are an Auto Scaling group EKS owns,
+      # and EKS puts that group back to the node group's own sizes, so the
+      # node group is the only place a clamp holds. minSize and desiredSize go
+      # to 0; maxSize goes to 1, the smallest EKS accepts, so that a cluster
+      # autoscaler answering pending pods can bring back one node at most
+      # rather than the whole group.
+      method: update_nodegroup_config
+      iam: eks:UpdateNodegroupConfig
+      params: [clusterName, nodegroupName, scalingConfig]
+    release:
+      method: update_nodegroup_config
+      iam: eks:UpdateNodegroupConfig
+      params: [clusterName, nodegroupName, scalingConfig]
+    notes:
+      - >-
+        Scaling to zero terminates the group's nodes. Pods on them are evicted
+        and stay Pending; anything kept on a node's local disk or an emptyDir
+        volume is gone.
+      - >-
+        The cluster's control plane, and any Fargate pods, keep billing. The
+        saving is the nodes.
+      - >-
+        A cluster autoscaler or Karpenter can launch nodes for pending pods.
+        The clamp leaves the group a maximum of one node; Karpenter nodes are
+        not in a node group at all and are not touched. A release after the
+        autoscaler has added a node is reported as a conflict.
+      - >-
+        A release restores the recorded sizes and EKS launches fresh nodes
+        from the node group's current launch template or AMI release.
