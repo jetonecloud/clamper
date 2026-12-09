@@ -69,8 +69,9 @@ example files here are exactly what the generator emits today.
 
 For a person or a CI job running `clamper plan`, `status`, `ledger`,
 `release` and `clamp`. The enforcer's writes and ledger access, plus the
-reads those commands make that the enforcer never does: SageMaker endpoint
-and Redshift Serverless workgroup visibility for the plan, the stack's own resource list for self-exclusion,
+reads those commands make that the enforcer never does: SageMaker endpoint,
+Redshift Serverless workgroup and EKS Fargate profile visibility for the
+plan, the stack's own resource list for self-exclusion,
 and, for `doctor`, the topic's subscriptions, `ce:ListCostAllocationTags`,
 the reconcile rule (`events:DescribeRule`) and the enforcer's configuration
 (`lambda:GetFunctionConfiguration`), each scoped to Clamper's own resource.

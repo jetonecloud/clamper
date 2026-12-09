@@ -52,7 +52,8 @@ your machine                           your AWS account
 ------------                           ----------------
 
 clamper plan      ----- reads ----->   Budgets, EC2, ASG, ECS,
-clamper status                         RDS, Lambda, SageMaker, Redshift
+clamper status                         RDS, Lambda, SageMaker, Redshift,
+                                       EKS
 clamper ledger    ----- reads ----->   DynamoDB ledger
 clamper release   --- writes via --->  core/actuator.py
 clamper clamp     --- writes via --->  core/actuator.py
@@ -346,6 +347,7 @@ one. What support exists, and how it was established:
 | `lambda:PutFunctionConcurrency`, `lambda:DeleteFunctionConcurrency` | `aws:ResourceTag/` | Lambda ABAC on the `function` resource |
 | `sagemaker:StopNotebookInstance`, `sagemaker:StartNotebookInstance` | `aws:ResourceTag/` | SageMaker ABAC on `notebook-instance` |
 | `redshift:PauseCluster`, `redshift:ResumeCluster` | `aws:ResourceTag/` | Redshift tag-based access control on `cluster` |
+| `eks:UpdateNodegroupConfig` | `aws:ResourceTag/` | EKS tag-based access control on `nodegroup` |
 
 The Auto Scaling row is the one that bites: a policy written with
 `aws:ResourceTag` on `autoscaling:UpdateAutoScalingGroup` is not an error, it
@@ -355,7 +357,7 @@ than inheriting a global default.
 
 **What was not verified first-hand:** the AWS Service Authorization Reference
 pages render their tables with JavaScript and could not be read directly, so
-the seven rows above come from service-level ABAC documentation and secondary
+the eight rows above come from service-level ABAC documentation and secondary
 sources rather than from the authorization table itself. That is weaker
 evidence than the quotes earlier in this document, and it is called out here
 rather than presented as equivalent. The consequence of a wrong row is a
@@ -487,8 +489,9 @@ Four consequences of putting this in a data file:
 
 ### The actions
 
-The first seven shipped in v0.1.0; Redshift clusters came after, and met
-the same bar: a clamp whose inverse puts back exactly what was recorded.
+The first seven shipped in v0.1.0; Redshift clusters and EKS node groups
+came after, and met the same bar: a clamp whose inverse puts back exactly
+what was recorded.
 
 | Target | Clamp | Release |
 |---|---|---|
@@ -500,14 +503,17 @@ the same bar: a clamp whose inverse puts back exactly what was recorded.
 | Lambda functions | reserved concurrency → 0 | restore recorded value, or delete the setting if there was none |
 | SageMaker notebook instances | `StopNotebookInstance` | `StartNotebookInstance` |
 | Redshift clusters | `PauseCluster` | `ResumeCluster` |
+| EKS managed node groups | `minSize`/`desiredSize` → 0, `maxSize` → 1 | restore recorded min/max/desired |
 
-Every one of these is reversible and none loses data. That is the whole
+Every one of these is reversible. None loses data that was meant to
+persist: what a node group's scale-in loses is on disposable nodes, the same
+trade the Auto Scaling action makes. That is the whole
 selection criterion.
 
 ### What is deliberately not here
 
 **Nothing that terminates or deletes.** No `TerminateInstances`, no
-`DeleteStack`, no scaling an EKS node group's instances away. The registry
+`DeleteStack`, no `DeleteNodegroup`. The registry
 refuses to load such a row, so this is a property of the code rather than a
 policy in a document.
 
@@ -528,13 +534,21 @@ RPU-hour of use, and only deleting it would stop that. `clamper plan` lists
 workgroups under "not clamped" without a price, the same way it lists
 endpoints.
 
-**EKS node groups.** Scaling a managed node group to zero *is* reversible
-(`UpdateNodegroupConfig` with `scalingConfig.desiredSize: 0`, restoring the
-recorded sizes). It is out of v1 for a different reason: in-flight pods are
-evicted with no regard for `PodDisruptionBudget`s, StatefulSet volumes get
-orphaned, and the cluster's own control plane keeps billing anyway, so the
-saving is partial and the damage is not. It is the most likely v2 addition and
-it needs a design that drains rather than scales.
+**Draining EKS nodes itself.** EKS node groups were held out of v0.1.0 on
+the grounds that a clamp needed to drain rather than scale. They are in now,
+on a narrower reading of that: EKS drains a managed node group's nodes
+through the Kubernetes API when its desired size drops, so Clamper does not
+need cluster credentials to get an eviction rather than a hard stop. What
+EKS does *not* do on a scale-in is respect `PodDisruptionBudget`s, and it
+terminates a node still draining after 15 minutes. Clamper does not try to
+do better than that, because doing so would mean holding Kubernetes
+credentials and making writes to the cluster that `actions.yml` cannot
+describe. A clamp is an outage either way; [`actions.md`](actions.md#eks-node-groups)
+says what this one costs.
+
+**EKS Fargate profiles.** A profile has no size to scale, and the pods it
+matches can only be stopped from inside Kubernetes. `clamper plan` lists
+profiles under "not clamped" with the namespaces they match.
 
 **Anything data-plane.** Clamper does not cap data transfer, does not touch
 S3, and cannot stop already-accrued charges. Those are in the README's

@@ -5,7 +5,7 @@ source of truth is [`actions.yml`](../src/clamper/data/actions.yml): this page
 explains it, and if the two ever disagree the YAML is right and this page is
 a bug.
 
-Each action is a pair of calls, a clamp and its inverse. Fourteen boto3 calls
+Each action is a pair of calls, a clamp and its inverse. Fifteen boto3 calls
 in all, pinned by a test, and every one goes through the single write path in
 `core/actuator.py`. The enforcer's IAM policy is generated from the same rows,
 so the permissions Clamper asks for and the things it can do are one list.
@@ -20,6 +20,7 @@ so the permissions Clamper asks for and the things it can do are one list.
 | `lambda-function` | `lambda:PutFunctionConcurrency`, reserved concurrency 0 | the recorded value, or `lambda:DeleteFunctionConcurrency` if there was none | `reserved_concurrent_executions` |
 | `sagemaker-notebook` | `sagemaker:StopNotebookInstance` | `sagemaker:StartNotebookInstance` | `status` |
 | `redshift-cluster` | `redshift:PauseCluster` | `redshift:ResumeCluster` | `status` |
+| `eks-nodegroup` | `eks:UpdateNodegroupConfig`, min and desired to 0, max to 1 | the same call, with the recorded sizes | `min_size`, `max_size`, `desired_size` |
 
 "Records" is what goes into the ledger *before* the clamp call. It is what
 `clamper release` restores, and what it compares the live resource against
@@ -128,6 +129,40 @@ destructive way to stop a function in a retry loop from costing anything.
 - The price in a plan is the node type's rate times the node count, which
   is what a pause stops billing.
 
+### EKS node groups
+
+Managed node groups only, named `<cluster>/<nodegroup>` in a plan, a
+selector and a release.
+
+- **The nodes are terminated.** EKS drains each node through the Kubernetes
+  API before it goes, but AWS documents that pod disruption budgets are not
+  respected when the desired count is reduced, and that a node still
+  draining after 15 minutes is terminated anyway. Evicted pods stay
+  `Pending` until the release brings nodes back.
+- Anything on a node's local disk or in an `emptyDir` volume is gone.
+  Persistent volumes survive and keep billing; an EBS volume can only
+  reattach to a node in its own Availability Zone, so a StatefulSet pod can
+  wait after the release until the group has a node there again.
+- **The control plane keeps billing**, and so do Fargate pods. The saving is
+  the nodes.
+- `maxSize` goes to **1**, not 0, because EKS does not accept a maximum
+  below one. Leaving the recorded maximum would let a cluster autoscaler,
+  answering the pods the clamp just evicted, scale the whole group back up;
+  one node is the most it can now add. If it does, the release reports a
+  conflict, and `--force` puts the recorded sizes back.
+- Nodes Karpenter launched are not in any node group and are not touched.
+- Only an `ACTIVE` node group is scaled. One updating, degraded or being
+  created is reported with its status; one already at zero is reported as
+  such.
+- The Auto Scaling group behind a node group is never clamped as an
+  `autoscaling-group`: EKS owns it and resets it to the node group's sizes,
+  so a plan reports it, naming the node group to clamp instead.
+- A release restores the recorded sizes, and EKS launches fresh nodes from
+  the node group's current launch template or AMI release.
+- The price in a plan is the instance type's EC2 rate times the desired
+  size. A node group with several instance types, or Spot capacity, shows no
+  price rather than a guess.
+
 ## Deliberately not here
 
 **Nothing that terminates or deletes.** A row in `actions.yml` whose method
@@ -149,11 +184,11 @@ to zero is deleting it. `clamper plan` lists the workgroups it finds under
 "found, not in v1", without a price, since a base capacity is not a usage
 figure.
 
-**EKS node groups.** Scaling a managed node group to zero is reversible, but
-it evicts pods with no regard for disruption budgets, orphans StatefulSet
-volumes, and leaves the cluster's control plane billing anyway. It needs a
-design that drains rather than scales, and is the most likely addition after
-v1.
+**EKS Fargate profiles.** A profile has no size to scale: it bills for the
+pods it matches while they run, and only scaling those workloads in
+Kubernetes stops them. Clamper does not talk to the Kubernetes API.
+`clamper plan` lists the profiles it finds, with the namespaces they match,
+under "found, not in v1", without a price.
 
 **Anything data-plane.** Clamper does not cap data transfer, does not touch
 S3, and cannot stop charges already accrued.
