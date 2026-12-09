@@ -146,3 +146,33 @@ def redshift_price(node_type: str, nodes: int) -> Price | None:
         hourly_usd=round(unit.hourly_usd * nodes, 6),
         basis=f"{nodes}x {node_type}, {table.basis}",
     )
+
+
+def eks_nodegroup_price(
+    instance_types: list[str], nodes: int, *, capacity_type: str = "ON_DEMAND"
+) -> Price | None:
+    """A managed node group: its instance's EC2 rate times its desired size.
+
+    A node group's nodes are ordinary EC2 instances billed at the EC2 rate,
+    and scaling the group to zero is exactly what stops that. `None` when
+    the figure could not be defended:
+
+    - more than one instance type, because which one AWS launched is not in
+      the node group's description and a blended figure would be a guess;
+    - Spot capacity, because the on-demand list price overstates it by an
+      amount nobody can know from here;
+    - an unlisted type, or a size below one.
+
+    The cluster's own control plane keeps billing at its hourly rate whatever
+    the node group does, so it is deliberately not in this figure.
+    """
+    if nodes < 1 or len(instance_types) != 1 or capacity_type != "ON_DEMAND":
+        return None
+    instance_type = instance_types[0]
+    unit = ec2_price(instance_type)
+    if unit is None:
+        return None
+    return Price(
+        hourly_usd=round(unit.hourly_usd * nodes, 6),
+        basis=f"{nodes}x {instance_type}, {load_table().basis}",
+    )
