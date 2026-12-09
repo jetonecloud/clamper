@@ -5,9 +5,10 @@
 # instance that is the reason this tool exists, things that are clamped,
 # one the fake account refuses to stop, one that is protected, one that is
 # already stopped, one AWS will not stop, Clamper's own function, an
-# untagged instance it never touches, a Redshift warehouse it pauses, and a
-# SageMaker endpoint and a Redshift Serverless workgroup it can see and will
-# not touch.
+# untagged instance it never touches, a Redshift warehouse it pauses, an
+# EKS node group it scales to zero, and a SageMaker endpoint, a Redshift
+# Serverless workgroup and an EKS Fargate profile it can see and will not
+# touch.
 
 account: "123456789012"
 
@@ -112,6 +113,13 @@ resources:
     state: {status: available}
     price: {family: redshift, type: ra3.4xlarge, count: 2}
 
+  - action: eks-nodegroup
+    id: platform/general
+    description: m5.xlarge, min 2 / desired 4 / max 8
+    tags: {clamper:managed: "true"}
+    state: {min_size: 2, max_size: 8, desired_size: 4}
+    price: {family: ec2, type: m5.xlarge, count: 4}
+
 unsupported:
   - kind: SageMaker endpoint
     id: llm-inference
@@ -127,3 +135,10 @@ unsupported:
     reason: >-
       a workgroup has no pause; it bills per RPU-hour of use, and only
       deleting it would stop that
+
+  - kind: EKS Fargate
+    id: platform/batch
+    description: profile for jobs, ACTIVE
+    reason: >-
+      Fargate pods bill while they run and a profile has no size to scale;
+      only scaling the workloads in Kubernetes stops them

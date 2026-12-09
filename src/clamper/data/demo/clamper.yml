@@ -32,6 +32,7 @@ targets:
     - lambda-function
     - sagemaker-notebook
     - redshift-cluster
+    - eks-nodegroup
 
 safety:
   max_actions_per_run: 50
