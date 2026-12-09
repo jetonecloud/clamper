@@ -32,6 +32,7 @@ from clamper.core.ledger import Entry
 from clamper.core.resources.base import (
     Candidate,
     Handler,
+    Unsupported,
     int_or_none,
     paginate,
     register,
@@ -49,6 +50,12 @@ CLAMP_MAX_SIZE = 1
 SEPARATOR = "/"
 
 NOT_FOUND = frozenset({"ResourceNotFoundException"})
+
+FARGATE_REASON = (
+    "Fargate pods bill per vCPU- and GB-hour while they run, and a Fargate profile "
+    "has no size to scale: only scaling the workloads in Kubernetes stops them. "
+    "See docs/actions.md."
+)
 
 
 def split_target(target_id: str) -> tuple[str, str]:
@@ -194,3 +201,47 @@ class EksNodegroupHandler(Handler):
             "nodegroupName": name,
             "scalingConfig": {"minSize": minimum, "maxSize": maximum, "desiredSize": desired},
         }
+
+
+def fargate_profiles(clients: Clients, region: str) -> list[Unsupported]:
+    """Every live Fargate profile in every EKS cluster in `region`, for a plan.
+
+    Read-only, and returns `Unsupported` rather than `Candidate`, so there is
+    no code path from here to a clamp. Listed because a cluster whose nodes
+    were all scaled to zero can still be running its Fargate pods, and a plan
+    that showed only the node groups would make the clamp look like the whole
+    of the cluster's compute. No price: what a profile costs is whatever pods
+    it matches, which is not in its description. A failure to read is the
+    caller's to report.
+    """
+    client = clients.get("eks", region=region)
+    found: list[Unsupported] = []
+    for cluster in clusters(clients, region):
+        for page in paginate(clients, "eks", "list_fargate_profiles", region, clusterName=cluster):
+            for name in page.get("fargateProfileNames", []):
+                response = client.describe_fargate_profile(
+                    clusterName=cluster, fargateProfileName=str(name)
+                )
+                profile = response.get("fargateProfile") or {}
+                status = str(profile.get("status") or "unknown")
+                if status in {"DELETING", "DELETE_FAILED"}:
+                    continue
+                namespaces = sorted(
+                    {
+                        str(selector.get("namespace") or "")
+                        for selector in profile.get("selectors") or []
+                    }
+                    - {""}
+                )
+                matched = ", ".join(namespaces) if namespaces else "no namespace"
+                found.append(
+                    Unsupported(
+                        kind="EKS Fargate",
+                        resource_id=f"{cluster}{SEPARATOR}{name}",
+                        region=region,
+                        description=f"profile for {matched}, {status}",
+                        reason=FARGATE_REASON,
+                        price=None,
+                    )
+                )
+    return found

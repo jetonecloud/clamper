@@ -19,6 +19,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from clamper.core.actions import Action
 from clamper.core.resources import Candidate, Unsupported, handler_for
+from clamper.core.resources.eks import fargate_profiles
 from clamper.core.resources.redshift import serverless_workgroups
 from clamper.core.resources.sagemaker import endpoints
 from clamper.core.session import Clients
@@ -28,6 +29,7 @@ from clamper.core.session import Clients
 UNSUPPORTED_READERS: tuple[tuple[str, Callable[[Clients, str], list[Unsupported]]], ...] = (
     ("sagemaker-endpoint", endpoints),
     ("redshift-serverless-workgroup", serverless_workgroups),
+    ("eks-fargate-profile", fargate_profiles),
 )
 
 
@@ -59,9 +61,9 @@ def discover(
 ) -> Discovery:
     """Every candidate, plus the errors that stop this being every candidate.
 
-    `include_unsupported` adds SageMaker endpoints and Redshift Serverless
-    workgroups, which `clamper plan` shows and the enforcer has no use for —
-    and no permission to read.
+    `include_unsupported` adds SageMaker endpoints, Redshift Serverless
+    workgroups and EKS Fargate profiles, which `clamper plan` shows and the
+    enforcer has no use for — and no permission to read.
     """
     region_list = tuple(regions)
     action_list = tuple(actions)

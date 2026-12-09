@@ -57,13 +57,18 @@ POLICY_VERSION = "2012-10-17"
 READ_VERBS = (*READ_PREFIXES, "View", "Query", "BatchGet")
 
 #: Reads `clamper plan` makes that the enforcer never does. SageMaker
-#: endpoints and Redshift Serverless workgroups are found so the biggest
-#: numbers stay on the page, though Clamper will not touch them.
+#: endpoints, Redshift Serverless workgroups and EKS Fargate profiles are
+#: found so the biggest numbers stay on the page, though Clamper will not
+#: touch them. `eks:ListClusters` is here as well as in the node group's
+#: discovery, so a plan can list profiles with node groups turned off.
 VISIBILITY_READS = (
     "sagemaker:ListEndpoints",
     "sagemaker:DescribeEndpoint",
     "sagemaker:DescribeEndpointConfig",
     "redshift-serverless:ListWorkgroups",
+    "eks:ListClusters",
+    "eks:ListFargateProfiles",
+    "eks:DescribeFargateProfile",
 )
 
 #: Reads the CLI makes about Clamper itself, and `doctor`'s checks.

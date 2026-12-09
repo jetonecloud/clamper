@@ -10,7 +10,8 @@ from support import REGION
 
 from clamper.core.cost import eks_nodegroup_price
 from clamper.core.ledger import STATUS_CLAMPED, STATUS_RELEASED, Entry
-from clamper.core.resources.eks import split_target
+from clamper.core.resources import Unsupported
+from clamper.core.resources.eks import FARGATE_REASON, fargate_profiles, split_target
 
 ACTION = "eks-nodegroup"
 CLUSTER = "prod"
@@ -159,3 +160,42 @@ def test_an_inconsistent_recorded_size_is_not_released(previous: dict[str, Any])
 def test_a_malformed_target_id_is_refused(target_id: str) -> None:
     with pytest.raises(ValueError):
         split_target(target_id)
+
+
+# --- Fargate profiles: found, never clamped -------------------------------
+
+
+def make_profile(eks: Any, name: str = "batch", *, namespaces: tuple[str, ...] = ("jobs",)) -> None:
+    if CLUSTER not in eks.list_clusters()["clusters"]:
+        make_nodegroup(eks)
+    eks.create_fargate_profile(
+        clusterName=CLUSTER,
+        fargateProfileName=name,
+        podExecutionRoleArn="arn:aws:iam::123456789012:role/pods",
+        subnets=["subnet-1"],
+        selectors=[{"namespace": item} for item in namespaces],
+    )
+
+
+def test_fargate_profiles_are_listed_not_clamped(clients_moto: Any, moto_eks: Any) -> None:
+    make_profile(moto_eks, namespaces=("jobs", "etl"))
+    assert fargate_profiles(clients_moto, REGION) == [
+        Unsupported(
+            kind="EKS Fargate",
+            resource_id=f"{CLUSTER}/batch",
+            region=REGION,
+            description="profile for etl, jobs, ACTIVE",
+            reason=FARGATE_REASON,
+            price=None,
+        )
+    ]
+
+
+def test_a_profile_is_never_a_node_group_candidate(clients_moto: Any, moto_eks: Any) -> None:
+    make_profile(moto_eks)
+    found = {item.target_id for item in handler(ACTION).discover(clients_moto, REGION)}
+    assert found == {f"{CLUSTER}/workers"}
+
+
+def test_an_account_with_no_clusters_has_no_profiles(clients_moto: Any) -> None:
+    assert fargate_profiles(clients_moto, REGION) == []
