@@ -59,6 +59,7 @@ Other install options are in [`docs/installation.md`](docs/installation.md).
 | Lambda functions | reserved concurrency to 0 |
 | SageMaker notebook instances | stop |
 | Redshift clusters | pause |
+| EKS managed node groups | scale to 0 |
 
 Release restores what was recorded. See [`docs/actions.md`](docs/actions.md).
 
