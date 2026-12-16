@@ -100,8 +100,8 @@ rather than from STS, so the enforcer's role needs no `sts:*` at all.
 reconcile()                            enforcer/run.py
    |
    +-- read each limit's budget         core/budgets.py
-   +-- classify: ok | warn | clamp      core/decide.py
-   +-- if clamp:
+   +-- classify: ok|warn|stage|clamp    core/decide.py
+   +-- if stage or clamp:
    |      +-- discover candidates       core/resources/*.py
    |      +-- filter and cap            core/targets.py
    |      +-- for each target:
@@ -460,6 +460,19 @@ defaults to 80 and `clamp` to 100. Percentages because that is what Budgets
 notifications take, so the number in your config and the number in the
 notification AWS sends are the same number.
 
+**Stages are partial clamps, not a priority order.** A limit can name types or
+a tag to stop before `clamp_percent`. The alternative was to rank resources
+and stop the most expensive until the projected spend fits, and it was
+rejected: what stops would then depend on a price table and a forecast, and
+nobody could say in advance which resources that is. With stages the config
+says exactly what stops at 85%, and `clamper simulate --at 85` shows it.
+
+A stage is a filter on targets that already passed every other check, so it
+can only bring a clamp forward. What it leaves running is reported with the
+percentage it waits for. Three at most: AWS allows five notifications on a
+budget, the warning and the clamp take two, and a stage without one would
+wait for the schedule.
+
 ## Actions
 
 [`src/clamper/data/actions.yml`](../src/clamper/data/actions.yml) declares
@@ -703,7 +716,8 @@ order, and attaches a reason to everything it drops. Every skip is reported —
 a resource that was not clamped is never silently absent.
 
 1. **In scope.** The limit's scope: the whole account, or resources carrying
-   a cost allocation tag's key and value.
+   a cost allocation tag's key and value. If the limit has only reached a
+   stage, the resource also has to be covered by a stage reached so far.
 2. **Enabled type.** The action is in `types` and loaded.
 3. **Selected.** Either tagged `clamper:managed=true`, or named in a
    selector, or `include_untagged` is true with its acknowledgement.

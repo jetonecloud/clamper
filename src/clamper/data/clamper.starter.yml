@@ -30,6 +30,13 @@ limits:
     amount_usd: 500
     warn_percent: 80
     clamp_percent: 100
+    # Stop part of it earlier: these types, or this tag, or both together.
+    # stages:
+    #   - at_percent: 85
+    #     types: [sagemaker-notebook]
+    #   - at_percent: 95
+    #     tag: env
+    #     value: dev
 
 targets:
   # A resource is a candidate ONLY if it carries this tag with this value, or

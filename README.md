@@ -63,12 +63,17 @@ Other install options are in [`docs/installation.md`](docs/installation.md).
 
 Release restores what was recorded. See [`docs/actions.md`](docs/actions.md).
 
+It does not have to stop everything at once. A limit can have stages, for
+example notebooks at 85%, anything tagged `env=dev` at 95%, and the rest at
+100%. See [`docs/configuration.md`](docs/configuration.md#stages).
+
 ## Commands
 
 ```sh
 clamper status                          # limits, and what is stopped now
 clamper ledger                          # every clamp run
 clamper simulate --assume-breach        # a dry run of a real breach
+clamper simulate --at 85                # what would stop at 85% of the limit
 clamper release 20261113t153000z-a1b2c3 # put back what that run stopped
 ```
 

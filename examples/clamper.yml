@@ -23,11 +23,19 @@ regions:
   - eu-west-1
 
 limits:
-  # The whole account. Warn at 80% of $2,000, clamp at 100%.
+  # The whole account. Warn at 80% of $2,000, stop the notebooks at 85% and
+  # anything tagged env=dev at 95%, and clamp the rest at 100%. Stages only
+  # stop what is opted in under `targets`.
   - id: whole-account
     amount_usd: 2000
     warn_percent: 80
     clamp_percent: 100
+    stages:
+      - at_percent: 85
+        types: [sagemaker-notebook]
+      - at_percent: 95
+        tag: env
+        value: dev
 
   # Only spend tagged team=ml. The tag must be ACTIVATED as a cost
   # allocation tag in the Billing console first, or this budget reads $0.00

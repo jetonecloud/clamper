@@ -80,6 +80,7 @@ tool.
 | `types: [ec2-terminate]` | **Rejected.** No such row exists and none can: the registry refuses to load a destructive verb. |
 | `protect_tag: ""` to disable protection | **Rejected.** An empty or whitespace tag key fails validation. |
 | `max_actions_per_run: 100000` | **Accepted, and visible.** The cap is the user's to set. It is reported in `plan`, `status` and every notification, so a raised cap is not a quiet one. |
+| A stage that clamps something never opted in | **Not possible.** A stage filters targets that already passed opt-in, scope and protection. It can make a clamp earlier, not wider. |
 | `include_untagged: true` | **Rejected unless** `untagged_acknowledgement` is also the exact sentence. Two keys, one of them a sentence a reviewer will notice in a diff. |
 | A misspelled key, e.g. `protect_tags:` | **Rejected.** Unknown keys are errors. Crosswind warns on these; here a misspelled `protect_tag` is a resource somebody believed was protected. |
 | `slack_webhook_parameter: /../../other-app/secret` | **Rejected.** Validated as an SSM parameter name: leading `/`, no `..`, no traversal. |
@@ -171,6 +172,11 @@ clampable. If that matters in your account, use `selectors` with explicit
 resource IDs instead of the managed tag, and restrict `ec2:CreateTags`.
 [`docs/configuration.md`](configuration.md) says this where someone choosing
 between the two will read it.
+
+A stage that names a tag adds a smaller version of the same thing: whoever can
+change that tag can move an opted-in resource into or out of the early clamp.
+It still stops at `clamp_percent` either way. Name `types` instead where that
+matters.
 
 The inverse — removing `clamper:protect` to make a protected resource
 clampable — is the same permission and the same answer. `clamper plan` shows

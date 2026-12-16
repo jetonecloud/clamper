@@ -75,6 +75,7 @@ limits:
 | `warn_percent` | `80` | A warning notification at this percentage of the amount. |
 | `clamp_percent` | `100` | Clamp at this percentage. Above 100 is allowed — "clamp at 120%" is a real policy — up to 1000. Must not be below `warn_percent`. |
 | `notification_type` | `actual` | `actual` or `forecasted`. See below. |
+| `stages` | none | Earlier clamps of part of what is opted in. See [below](#stages). |
 | `scope` | whole account | `kind: account`, or `kind: tag` with `tag` and `value`. |
 
 Thresholds are percentages because Budgets notifications take percentages, so
@@ -99,6 +100,52 @@ until the tag is active.
 
 A tag scope also narrows what that limit clamps: when only `team-ml` is
 breached, only resources carrying `team=ml` are candidates.
+
+### `stages`
+
+Without stages a limit is all or nothing: everything opted in stops at
+`clamp_percent`. A stage stops part of it earlier, which may be enough to
+keep the rest running.
+
+```yaml
+limits:
+  - id: whole-account
+    amount_usd: 2000
+    warn_percent: 75
+    clamp_percent: 100
+    stages:
+      - at_percent: 85
+        types: [sagemaker-notebook]
+      - at_percent: 95
+        tag: env
+        value: dev
+```
+
+At 85% the notebooks stop. At 95% everything tagged `env=dev` stops too. At
+100% the rest does.
+
+| Key | Meaning |
+|---|---|
+| `at_percent` | Required. At or above `warn_percent`, below `clamp_percent`, and above the stage before it. |
+| `types` | Action ids this stage stops. Each has to be enabled in `targets.types`. |
+| `tag`, `value` | Stop resources carrying this tag and value. Quote a value like `"true"`. |
+
+A stage needs `types`, a tag, or both. With both, a resource has to match
+both. Three stages at most, because AWS allows five alerts on a budget and
+the warning and the clamp take two.
+
+- **A stage only brings a clamp forward.** It never opts a resource in. What
+  it names still needs the managed tag or a selector, and `clamper:protect`
+  still wins.
+- **The tag is read from the resource**, so unlike a tag `scope` it does not
+  need activating as a cost allocation tag.
+- **Each stage is its own clamp run**, with its own id. Release one with
+  `clamper release <clamp-id>`, or all of them with `clamper release --all`.
+- **On a `forecasted` limit**, a stage is reached on the forecast too.
+- Adding or changing a stage replaces the AWS budget, like any threshold.
+
+`clamper plan` marks what a stage stops early, and
+`clamper simulate --at 85` shows that stage on its own.
 
 ## `targets`
 
@@ -215,5 +262,6 @@ what was stopped, what was **not** stopped and why, and the exact
 | `` `targets.types` names ['ec2'] `` | Use the action ids: `ec2-instance`, not `ec2`. See [`actions.md`](actions.md). |
 | `` `include_untagged: true` also needs untagged_acknowledgement `` | Both keys, with the exact sentence. |
 | `` `warn_percent` (90) is above `clamp_percent` (80) `` | The warning has to come first. |
+| `` `limits[0].stages[0].at_percent` (70) is below `warn_percent` (80) `` | Lower `warn_percent`, or raise the stage. |
 | `` `safety.reconcile_hours` is 48 `` | 24 at most. A breach should not sit unenforced for days. |
 | `` `notifications.email` ... is not a single email address `` | One address. Subscribe more to the topic after deploying. |
