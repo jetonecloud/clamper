@@ -17,7 +17,8 @@ The run, in order:
    RDS and Aurora after seven days — and say so.
 3. **Decide** every limit from `DescribeBudget`. Not from the SNS message,
    which is a doorbell and is never parsed.
-4. If any limit is breached: **discover, select, and clamp** each target,
+4. If any limit is breached, or has reached a stage: **discover, select, and
+   clamp** each target the thresholds reached so far cover,
    recording before acting and settling from what the actuator reports.
    Over the cap, nothing is clamped and the report says why.
 
@@ -134,7 +135,18 @@ def reconcile(
         enabled = registry.enabled(config.targets.types)
         found = find(enabled)
         errors.extend(error.label for error in found.errors)
-        selection = select(found.candidates, config, breached, identity, registry=registry)
+        selection = select(
+            found.candidates,
+            config,
+            breached,
+            identity,
+            registry=registry,
+            reached={
+                item.limit.id: item.threshold_percent
+                for item in decisions
+                if item.threshold_percent is not None
+            },
+        )
         if override_cap and selection.over_cap:
             overridden = len(selection.targets)
             selection = replace(selection, over_cap=False)

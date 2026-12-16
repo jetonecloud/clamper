@@ -15,8 +15,15 @@ from botocore.stub import Stubber
 from support import ACCOUNT, STACK
 
 from clamper.core.budgets import Spend, read_spend
-from clamper.core.config import Limit
-from clamper.core.decide import LEVEL_CLAMP, LEVEL_OK, LEVEL_UNKNOWN, LEVEL_WARN, decide
+from clamper.core.config import Limit, Stage
+from clamper.core.decide import (
+    LEVEL_CLAMP,
+    LEVEL_OK,
+    LEVEL_STAGE,
+    LEVEL_UNKNOWN,
+    LEVEL_WARN,
+    decide,
+)
 from clamper.core.session import Clients
 
 LIMIT = Limit(id="whole-account", amount_usd=500.0)
@@ -172,3 +179,41 @@ def test_a_forecasted_limit_with_no_forecast_falls_back_to_actual() -> None:
 def test_a_clamp_threshold_above_100_is_honoured() -> None:
     assert decide(spend(550.0, clamp_percent=120.0)).level == LEVEL_WARN
     assert decide(spend(600.0, clamp_percent=120.0)).level == LEVEL_CLAMP
+
+
+# --- stages -------------------------------------------------------------
+
+STAGES = (
+    Stage(at_percent=85.0, types=("sagemaker-notebook",)),
+    Stage(at_percent=95.0, tag="env", value="dev"),
+)
+
+
+@pytest.mark.parametrize(
+    ("actual", "level", "threshold"),
+    [
+        (424.99, LEVEL_WARN, None),
+        (425.0, LEVEL_STAGE, 85.0),
+        (475.0, LEVEL_STAGE, 95.0),
+        (500.0, LEVEL_CLAMP, 100.0),
+    ],
+)
+def test_the_highest_threshold_reached_is_the_decision(
+    actual: float, level: str, threshold: float | None
+) -> None:
+    decision = decide(spend(actual, stages=STAGES))
+    assert (decision.level, decision.threshold_percent) == (level, threshold)
+
+
+def test_a_stage_says_what_it_covers_and_when_the_rest_follows() -> None:
+    decision = decide(spend(430.0, stages=STAGES))
+    assert decision.breached
+    assert "stage 85% (sagemaker-notebook) is reached" in decision.reason
+    assert "full clamp is at 100%" in decision.reason
+
+
+def test_only_a_forecasted_limit_reaches_a_stage_on_the_forecast() -> None:
+    assert decide(spend(100.0, forecast=430.0, stages=STAGES)).level == LEVEL_OK
+
+    decision = decide(spend(100.0, forecast=430.0, stages=STAGES, notification_type="forecasted"))
+    assert (decision.level, decision.basis) == (LEVEL_STAGE, "forecasted")

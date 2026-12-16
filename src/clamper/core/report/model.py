@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from clamper.core.decide import LEVEL_CLAMP, LEVEL_UNKNOWN, LEVEL_WARN, Decision
+from clamper.core.decide import ENFORCED_LEVELS, LEVEL_UNKNOWN, LEVEL_WARN, Decision
 
 KIND_PLAN = "plan"
 KIND_RUN = "run"
@@ -122,7 +122,8 @@ class LimitLine:
 
     @property
     def breached(self) -> bool:
-        return self.level == LEVEL_CLAMP
+        """At a stage or past the full clamp: something is clamped now."""
+        return self.level in ENFORCED_LEVELS
 
 
 @dataclass(frozen=True)
@@ -164,7 +165,7 @@ class Report:
 
     @property
     def breached(self) -> tuple[LimitLine, ...]:
-        return tuple(limit for limit in self.limits if limit.level == LEVEL_CLAMP)
+        return tuple(limit for limit in self.limits if limit.breached)
 
     @property
     def warned(self) -> tuple[LimitLine, ...]:

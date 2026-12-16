@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from roundtrip import handler
 
-from clamper.core.config import Config, Limit, Scope, loads
+from clamper.core.config import Config, Limit, Scope, Stage, loads
 from clamper.core.cost import Price
 from clamper.core.names import StackNames
 from clamper.core.resources import Candidate
@@ -21,6 +21,7 @@ from clamper.core.targets import (
     CHECK_NAME,
     CHECK_STACK_RESOURCES,
     CHECK_STACK_TAG,
+    DROP_LATER,
     DROP_OUT_OF_SCOPE,
     DROP_PROTECTED,
     DROP_SELF,
@@ -374,3 +375,65 @@ def test_an_unreadable_stack_is_reported_not_treated_as_empty() -> None:
     assert "AccessDenied" in identity.read_error
     # The by-name check still recognises the enforcer.
     assert identity.excludes(fn("clamper-enforcer")) is not None
+
+
+# --- stages -------------------------------------------------------------
+
+STAGED = Limit(
+    id="whole-account",
+    amount_usd=500,
+    stages=(
+        Stage(at_percent=85.0, types=("lambda-function",)),
+        Stage(at_percent=95.0, tag="env", value="dev"),
+    ),
+)
+DEV = {**MANAGED, "env": "dev"}
+
+
+@pytest.mark.parametrize(
+    ("reached", "expected"),
+    [
+        (85.0, {"resize"}),
+        (95.0, {"resize", "i-0000000000000000a"}),
+        (100.0, {"resize", "i-0000000000000000a", "i-0000000000000000b"}),
+    ],
+)
+def test_stages_add_up_to_the_full_clamp(reached: float, expected: set[str]) -> None:
+    candidates = [fn("resize"), ec2("i-0000000000000000a", tags=DEV), ec2("i-0000000000000000b")]
+    selection = select(candidates, config(), [STAGED], IDENTITY, reached={"whole-account": reached})
+    assert {item.target_id for item in selection.targets} == expected
+    assert all(item.category == DROP_LATER for item in selection.dropped)
+    assert len(selection.targets) + len(selection.dropped) == 3
+
+
+def test_what_a_stage_leaves_running_says_when_it_goes() -> None:
+    selection = select([ec2()], config(), [STAGED], IDENTITY, reached={"whole-account": 85.0})
+    (dropped,) = selection.dropped
+    assert "clamped at 100% of whole-account" in dropped.reason
+
+
+def test_a_stage_never_opts_in_or_unprotects_anything() -> None:
+    """It can bring a clamp forward and do nothing else."""
+    untagged = ec2("i-0000000000000000a", tags={"env": "dev"})
+    protected = ec2("i-0000000000000000b", tags={**DEV, "clamper:protect": "true"})
+    selection = select(
+        [untagged, protected], config(), [STAGED], IDENTITY, reached={"whole-account": 95.0}
+    )
+    assert selection.targets == ()
+    assert selection.not_selected == 1
+    assert [item.category for item in selection.dropped] == [DROP_PROTECTED]
+
+
+def test_one_limit_at_a_stage_does_not_hold_back_another_past_its_clamp() -> None:
+    team = Limit(id="team", amount_usd=10, scope=Scope(kind="tag", tag="team", value="ml"))
+    inside = ec2("i-0000000000000000a", tags={**MANAGED, "team": "ml"})
+    outside = ec2("i-0000000000000000b", tags={**MANAGED, "team": "web"})
+    selection = select(
+        [inside, outside],
+        config(),
+        [STAGED, team],
+        IDENTITY,
+        reached={"whole-account": 85.0, "team": 100.0},
+    )
+    assert [item.target_id for item in selection.targets] == ["i-0000000000000000a"]
+    assert [item.category for item in selection.dropped] == [DROP_LATER]

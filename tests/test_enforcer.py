@@ -381,3 +381,44 @@ def test_a_person_can_override_the_cap_and_the_report_says_so(
     assert outcome.report.stopped_count == 3
     assert all(state_of(moto_ec2, item) in {"stopping", "stopped"} for item in instances)
     assert any("overridden by hand" in note for note in outcome.report.notes)
+
+
+# --- stages -------------------------------------------------------------
+
+STAGES = "    stages:\n      - {at_percent: 85, tag: env, value: dev}\n"
+
+
+def test_a_stage_stops_its_part_and_the_full_clamp_stops_the_rest(
+    clients_moto: Any, moto_ec2: Any
+) -> None:
+    dev = launch(moto_ec2, tags={**MANAGED, "env": "dev"})
+    prod = launch(moto_ec2, tags=MANAGED)
+
+    first, ledger = run(clients_moto, config(extra=STAGES), spend=90.0)
+    assert (state_of(moto_ec2, dev), state_of(moto_ec2, prod)) == ("stopped", "running")
+    assert first.notify is True
+    assert first.report.exit_code == model.EXIT_BREACH
+    (waiting,) = first.report.not_acted
+    assert waiting.target_id == prod
+    assert "100% of whole-account" in waiting.detail
+
+    # Still at the stage: nothing new to do, record or say.
+    again, _ = run(clients_moto, config(extra=STAGES), spend=92.0, ledger=ledger)
+    assert (again.report.clamp_id, again.notify) == (None, False)
+
+    full, _ = run(clients_moto, config(extra=STAGES), spend=120.0, ledger=ledger)
+    assert state_of(moto_ec2, prod) == "stopped"
+    assert [line.target_id for line in full.report.acted] == [prod]
+    assert {entry.target.target_id for entry in ledger.active()} == {dev, prod}
+
+
+def test_a_dry_run_reports_each_stage_once(clients_moto: Any, moto_ec2: Any) -> None:
+    """The once-a-month rule is per set of targets, so a later stage, which
+    has more of them, is still told."""
+    launch(moto_ec2, tags={**MANAGED, "env": "dev"})
+    launch(moto_ec2, tags=MANAGED)
+    cfg = config("dry-run", STAGES)
+    stage, ledger = run(clients_moto, cfg, spend=90.0)
+    repeat, _ = run(clients_moto, cfg, spend=90.0, ledger=ledger)
+    full, _ = run(clients_moto, cfg, spend=120.0, ledger=ledger)
+    assert [item.notify for item in (stage, repeat, full)] == [True, False, True]

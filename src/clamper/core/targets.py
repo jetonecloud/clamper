@@ -4,6 +4,8 @@ The order is fixed, and the order is part of the safety design:
 
 1. **In scope.** The breached limit's scope: the whole account, or resources
    carrying the scope's cost allocation tag and value.
+   When a limit has only reached a stage, also covered by a stage reached so
+   far; the rest is reported with the percentage it waits for.
 2. **Enabled type.** The action is in `targets.types`.
 3. **Selected.** Tagged with the managed tag and value, or named in a
    selector, or `include_untagged` is true with its acknowledgement.
@@ -51,6 +53,7 @@ from clamper.core.session import Clients
 
 #: Why a candidate was dropped. Each is a category in every report.
 DROP_OUT_OF_SCOPE = "out-of-scope"
+DROP_LATER = "later"
 DROP_TYPE_DISABLED = "type-disabled"
 DROP_PROTECTED = "protected"
 DROP_SELF = "self"
@@ -199,8 +202,14 @@ def select(
     identity: SelfIdentity,
     *,
     registry: Registry | None = None,
+    reached: Mapping[str, float] | None = None,
 ) -> Selection:
-    """Apply the seven steps, in order. Pure: no AWS, no ledger."""
+    """Apply the seven steps, in order. Pure: no AWS, no ledger.
+
+    `reached` maps a limit's id to the highest threshold its spend has
+    crossed. A limit it does not mention is treated as fully breached, which
+    is what a plan wants.
+    """
     registry = registry if registry is not None else load_registry()
     chosen_limits = tuple(limits)
     enabled = set(config.targets.types)
@@ -224,6 +233,10 @@ def select(
         # 1. In scope.
         if not _in_scope(candidate, chosen_limits):
             dropped.append(Dropped(candidate, DROP_OUT_OF_SCOPE, _scope_reason(chosen_limits)))
+            continue
+        waits = _waits_for(candidate, chosen_limits, reached or {})
+        if waits is not None and not is_protected:
+            dropped.append(Dropped(candidate, DROP_LATER, waits))
             continue
 
         # 2. Enabled type.
@@ -302,13 +315,28 @@ def _in_scope(candidate: Candidate, limits: tuple[Limit, ...]) -> bool:
     carries that tag and value — on the resource, which is the closest
     Clamper can get to "the resources this budget's spend came from".
     """
+    return any(_covers(limit, candidate) for limit in limits)
+
+
+def _covers(limit: Limit, candidate: Candidate) -> bool:
+    scope = limit.scope
+    return scope.tag is None or candidate.tags.get(scope.tag) == scope.value
+
+
+def _waits_for(
+    candidate: Candidate, limits: tuple[Limit, ...], reached: Mapping[str, float]
+) -> str | None:
+    """What an in-scope resource is still waiting for, or `None` if some
+    limit has already reached the threshold that clamps it."""
+    waiting: list[str] = []
     for limit in limits:
-        scope = limit.scope
-        if scope.tag is None:
-            return True
-        if candidate.tags.get(scope.tag) == scope.value:
-            return True
-    return False
+        if not _covers(limit, candidate):
+            continue
+        at = limit.clamps_at(candidate.action_id, candidate.tags)
+        if reached.get(limit.id, limit.clamp_percent) >= at:
+            return None
+        waiting.append(f"{at:g}% of {limit.id}")
+    return f"not at this stage: it is clamped at {' or '.join(waiting)}"
 
 
 def _scope_reason(limits: tuple[Limit, ...]) -> str:
