@@ -112,6 +112,28 @@ def test_equal_thresholds_do_not_produce_a_duplicate_notification() -> None:
     assert len(budget["NotificationsWithSubscribers"]) == 1
 
 
+def test_each_stage_has_its_own_alert_within_the_five_aws_allows() -> None:
+    """Without one, a stage would wait up to six hours for the schedule."""
+    cfg = config(
+        "version: 1\nlimits:\n  - id: a\n    amount_usd: 5\n"
+        "    notification_type: forecasted\n    stages:\n"
+        "      - {at_percent: 80, types: [sagemaker-notebook]}\n"
+        "      - {at_percent: 85, types: [redshift-cluster]}\n"
+        "      - {at_percent: 90, tag: env, value: dev}\n"
+    )
+    budget = parsed_main(cfg)["Resources"]["BudgetA"]["Properties"]
+    assert [
+        (item["Notification"]["NotificationType"], item["Notification"]["Threshold"])
+        for item in budget["NotificationsWithSubscribers"]
+    ] == [
+        ("ACTUAL", 80.0),
+        ("FORECASTED", 80.0),
+        ("FORECASTED", 85.0),
+        ("FORECASTED", 90.0),
+        ("FORECASTED", 100.0),
+    ]
+
+
 def test_budgets_publish_to_the_alerts_topic_not_the_notifications_topic() -> None:
     """The enforcer subscribes to the alerts topic. If it published there,
     every notification would trigger another reconcile."""

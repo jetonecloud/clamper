@@ -348,7 +348,8 @@ def _budget_id(limit: Limit) -> str:
 
 
 def _budget(config: Config, limit: Limit) -> dict[str, Any]:
-    """One cost budget, two notifications, both to the alerts topic.
+    """One cost budget, with a notification to the alerts topic for the
+    warning, each stage, and the full clamp.
 
     Changing a threshold replaces the budget rather than editing it —
     `NotificationsWithSubscribers` is "Update requires: Replacement" — so a
@@ -365,7 +366,12 @@ def _budget(config: Config, limit: Limit) -> dict[str, Any]:
         budget["CostFilters"] = limit.scope.cost_filter
     clamp_type = "ACTUAL" if limit.notification_type == NOTIFICATION_ACTUAL else "FORECASTED"
     subscriber = [{"SubscriptionType": "SNS", "Address": ref("AlertsTopic")}]
-    wanted = [("ACTUAL", limit.warn_percent), (clamp_type, limit.clamp_percent)]
+    # AWS allows five of these on a budget, which is why config.MAX_STAGES is 3.
+    wanted = [
+        ("ACTUAL", limit.warn_percent),
+        *((clamp_type, stage.at_percent) for stage in limit.stages),
+        (clamp_type, limit.clamp_percent),
+    ]
     # A warn threshold equal to the clamp threshold is a valid config and an
     # invalid budget: Budgets rejects two identical notifications.
     unique = list(dict.fromkeys(wanted))
