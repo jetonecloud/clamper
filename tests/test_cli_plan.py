@@ -113,3 +113,19 @@ def test_an_unknown_format_is_refused_before_any_aws_call(
     )
     assert result.exit_code == 2
     assert "html" in result.stderr
+
+
+def test_plan_marks_what_a_stage_stops_early(
+    tmp_path: Path, cli_aws: Any, moto_ec2: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "read_spend", spend_reader(40.0))
+    dev = launch(moto_ec2, tags={**MANAGED, "env": "dev"})
+    prod = launch(moto_ec2, tags=MANAGED)
+    path = write_config(tmp_path, "    stages:\n      - {at_percent: 85, tag: env, value: dev}\n")
+
+    result = runner.invoke(cli.app, ["plan", "--config", str(path), "--format", "json"])
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    details = {line["target_id"]: line["detail"] for line in document["acted"]}
+    assert details == {dev: "stopped early, at 85% of whole-account", prod: ""}

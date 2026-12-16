@@ -3,7 +3,7 @@
 `--format json` on `plan`, `status`, `clamp`, `release`, `simulate` and
 `demo` writes one JSON object. This is its contract.
 
-Schema version: `1.0`. Additive changes — a new key, a new status — bump the
+Schema version: `1.1`. Additive changes — a new key, a new status — bump the
 minor version. Anything that removes or renames a key, or changes a type,
 bumps the major. Consumers should check `schema_version` and refuse a major
 they do not know.
@@ -16,7 +16,7 @@ different questions.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"1.0"` |
+| `schema_version` | string | `"1.1"` |
 | `tool` | string | Always `"clamper"` |
 | `tool_version` | string | The Clamper version that wrote it |
 | `kind` | string | `plan`, `run`, `status` or `release` |
@@ -47,7 +47,7 @@ of targets attempted.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `limits_breached` | int | Limits at or over their clamp threshold |
+| `limits_breached` | int | Limits at or over their clamp threshold, or at a stage |
 | `limits_unknown` | int | Limits whose spend could not be read. Never treated as fine |
 | `stopped` | int | Lines with status `clamped` or `re-stopped`. **The only count of things really stopped** |
 | `would_stop` | int | `would-clamp` plus `will-clamp`. Nothing was changed for these |
@@ -62,12 +62,18 @@ of targets attempted.
 
 ## Limit object
 
-`id`, `amount_usd`, `scope` (a label), `level` (`ok`, `warn`, `clamp` or
-`unknown`), `actual_usd` and `forecast_usd` (number or null — a null
+`id`, `amount_usd`, `scope` (a label), `level` (`ok`, `warn`, `stage`,
+`clamp` or `unknown`), `actual_usd` and `forecast_usd` (number or null — a null
 forecast means AWS has not produced one yet, not zero), `percent` (of the
 limit, on `basis`), `basis` (`actual` or `forecasted`), `reason`,
-`warn_percent`, `clamp_percent`, and `mismatch` (a sentence if the deployed
-budget's amount disagrees with `clamper.yml`, else null).
+`warn_percent`, `clamp_percent`, `mismatch` (a sentence if the deployed
+budget's amount disagrees with `clamper.yml`, else null),
+`threshold_percent` (the highest stage or clamp threshold reached, null below
+them all), and `stages`, a list of `at_percent`, `covers` (what it stops, as a
+label) and `reached` (bool).
+
+`stage` means a partial clamp: the spend has reached a stage and not
+`clamp_percent`. Added in schema 1.1, with the last two keys.
 
 ## Line object
 
@@ -91,7 +97,7 @@ Tag values never appear in any line.
 | `failed` | `not_acted` | AWS refused the call. `detail` has its error |
 | `pending` | `not_acted` | **Outcome unknown**: a run stopped between recording and confirming |
 | `held` | `not_acted` | Over the cap; nothing was clamped |
-| `skipped` | `not_acted` | Not clampable now: already stopped, a read replica, out of scope... |
+| `skipped` | `not_acted` | Not clampable now: already stopped, a read replica, out of scope, waiting for a later stage... |
 | `excluded` | `not_acted` | Clamper's own resource |
 | `protected` | `protected` | Carries the protect tag |
 | `unsupported` | `unsupported` | Found, and v1 has no reversible action for it |

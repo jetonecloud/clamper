@@ -49,6 +49,15 @@ def render(report: model.Report) -> str:
                 f"{money(limit.amount_usd)} | {percent(limit.percent)} | **{limit.level}** |"
             )
 
+        stages = [(limit, stage) for limit in report.limits for stage in limit.stages]
+        if stages:
+            out.append("")
+        for limit, stage in stages:
+            out.append(
+                f"- {cell(limit.id)} stage {stage.at_percent:g}%: {cell(stage.covers)}"
+                + (" (**reached**)" if stage.reached else "")
+            )
+
     title = ACTED_TITLES.get(report.kind, "Acted")
     if report.kind == model.KIND_RUN and report.dry_run:
         title = "Would clamp (dry-run)"

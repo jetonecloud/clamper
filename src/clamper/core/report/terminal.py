@@ -13,6 +13,7 @@ sequence into somebody's terminal.
 from __future__ import annotations
 
 from clamper import __version__
+from clamper.core.decide import LEVEL_STAGE
 from clamper.core.report import model
 from clamper.core.report.text import ascii_only, hourly, money, percent, plural
 
@@ -53,6 +54,11 @@ def render(report: model.Report) -> str:
                 out.append("      forecast not available yet (AWS needs ~5 weeks of history)")
             if limit.level == "unknown":
                 out.append(f"      {ascii_only(limit.reason)}")
+            for stage in limit.stages:
+                out.append(
+                    f"      stage {stage.at_percent:g}%: {ascii_only(stage.covers)}"
+                    + (" - reached" if stage.reached else "")
+                )
             if limit.mismatch:
                 out.append(f"      note: {ascii_only(limit.mismatch)}")
 
@@ -67,7 +73,7 @@ def render(report: model.Report) -> str:
     if report.over_cap:
         out += [
             "",
-            f"  Over the cap: {plural(len(report.not_acted), 'target')} against "
+            f"  Over the cap: {plural(report.held_count, 'target')} against "
             f"max_actions_per_run {report.cap}. Clamper clamps NOTHING in this case and "
             f"waits for a person.",
         ]
@@ -144,5 +150,7 @@ def _verdict(report: model.Report) -> str:
             return "Exit 1: over the cap; nothing was clamped."
         if report.stopped_count or report.active:
             return "Exit 1: resources are clamped."
+        if all(limit.level == LEVEL_STAGE for limit in report.breached):
+            return "Exit 1: a limit has reached a stage."
         return "Exit 1: a limit is breached."
     return "Exit 0: nothing to do."

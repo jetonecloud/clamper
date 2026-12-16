@@ -86,6 +86,16 @@ class Line:
 
 
 @dataclass(frozen=True)
+class StageLine:
+    """One stage of a limit, and whether the spend has reached it."""
+
+    at_percent: float
+    #: What it stops: types, a tag, or both. From the config, not a resource.
+    covers: str
+    reached: bool
+
+
+@dataclass(frozen=True)
 class LimitLine:
     """One limit, as decided."""
 
@@ -101,10 +111,14 @@ class LimitLine:
     warn_percent: float
     clamp_percent: float
     mismatch: str | None = None
+    #: The highest stage or clamp threshold reached, `None` below them all.
+    threshold_percent: float | None = None
+    stages: tuple[StageLine, ...] = ()
 
     @classmethod
     def from_decision(cls, decision: Decision) -> LimitLine:
         limit = decision.limit
+        threshold = decision.threshold_percent
         return cls(
             id=limit.id,
             amount_usd=limit.amount_usd,
@@ -118,6 +132,15 @@ class LimitLine:
             warn_percent=limit.warn_percent,
             clamp_percent=limit.clamp_percent,
             mismatch=decision.spend.mismatch,
+            threshold_percent=threshold,
+            stages=tuple(
+                StageLine(
+                    at_percent=stage.at_percent,
+                    covers=stage.label,
+                    reached=threshold is not None and threshold >= stage.at_percent,
+                )
+                for stage in limit.stages
+            ),
         )
 
     @property
@@ -182,6 +205,12 @@ class Report:
     @property
     def stopped_count(self) -> int:
         return sum(1 for line in self.acted if line.status in STOPPED)
+
+    @property
+    def held_count(self) -> int:
+        """Targets held by the cap. Not every line in `not_acted`: a resource
+        waiting for a later stage, or already stopped, is not one."""
+        return self.count(HELD)
 
     @property
     def attention(self) -> tuple[Line, ...]:

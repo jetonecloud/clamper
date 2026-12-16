@@ -19,6 +19,7 @@ people put things in them. Control characters are stripped from everything.
 
 from __future__ import annotations
 
+from clamper.core.decide import LEVEL_STAGE
 from clamper.core.report import model
 from clamper.core.report.text import clean, hourly, percent, plural
 
@@ -34,7 +35,7 @@ SECTION_LIMIT = 25
 def subject(report: model.Report) -> str:
     prefix = f"[clamper {report.stack_name}]"
     if report.over_cap:
-        body = f"over budget, {len(report.not_acted)} targets held: above the cap"
+        body = f"{_crossed(report)}, {plural(report.held_count, 'target')} held: above the cap"
     elif report.stopped_count:
         body = f"stopped {plural(report.stopped_count, 'resource')}"
         if report.attention:
@@ -44,12 +45,20 @@ def subject(report: model.Report) -> str:
     elif report.attention or report.errors:
         body = "needs attention: something could not be checked or stopped"
     elif report.breached:
-        body = "over budget, nothing left to stop"
+        body = f"{_crossed(report)}, nothing left to stop"
     elif report.warned:
         body = f"{report.warned[0].id} at {percent(report.warned[0].percent)} of its limit"
     else:
         body = "status"
     return clean(f"{prefix} {body}")[:SUBJECT_LIMIT]
+
+
+def _crossed(report: model.Report) -> str:
+    """A stage is reached under the limit, so it is not "over budget"."""
+    if all(limit.level == LEVEL_STAGE for limit in report.breached) and report.breached:
+        first = report.breached[0]
+        return f"{first.id} at its {first.threshold_percent:g}% stage"
+    return "over budget"
 
 
 def body(report: model.Report) -> str:
@@ -81,7 +90,7 @@ def body(report: model.Report) -> str:
     if report.over_cap:
         out += [
             "",
-            f"Nothing was stopped: {len(report.not_acted)} targets is above "
+            f"Nothing was stopped: {plural(report.held_count, 'target')} is above "
             f"max_actions_per_run ({report.cap}). That is more likely a stray tag than a "
             f"real need, so Clamper waits for a person. Raise the cap, or run "
             f"`clamper clamp --yes` if you mean it.",

@@ -21,7 +21,7 @@ from clamper.core.config import Config, Limit
 from clamper.core.decide import decide
 from clamper.core.discover import Discovery
 from clamper.core.report import lines, model
-from clamper.core.targets import DROP_PROTECTED, SelfIdentity, select
+from clamper.core.targets import DROP_PROTECTED, SelfIdentity, early_clamp, select
 
 
 def build_plan(
@@ -46,7 +46,7 @@ def build_plan(
             model.HELD if selection.over_cap else model.WILL_CLAMP,
             f"over the cap of {selection.cap}: Clamper would clamp nothing and notify"
             if selection.over_cap
-            else "",
+            else early_clamp(item, config.limits),
         )
         for item in selection.targets
     ]
@@ -87,6 +87,10 @@ def _notes(config: Config, actions: Iterable[object]) -> tuple[str, ...]:
         "A plan treats every limit as breached. The limits section shows how close each "
         "one actually is.",
     ]
+    if any(limit.stages for limit in config.limits):
+        notes.append(
+            "Targets marked `stopped early` go at that stage; the rest wait for the full clamp."
+        )
     if config.dry_run:
         notes.append(
             "mode is dry-run: the enforcer records and notifies but does not act. "

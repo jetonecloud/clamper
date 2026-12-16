@@ -339,6 +339,18 @@ def _waits_for(
     return f"not at this stage: it is clamped at {' or '.join(waiting)}"
 
 
+def early_clamp(candidate: Candidate, limits: Iterable[Limit]) -> str:
+    """Which stages would clamp this before a full clamp does, for a plan.
+    Empty if no stage covers it."""
+    early = [
+        f"{at:g}% of {limit.id}"
+        for limit in limits
+        if _covers(limit, candidate)
+        and (at := limit.clamps_at(candidate.action_id, candidate.tags)) < limit.clamp_percent
+    ]
+    return f"stopped early, at {' and '.join(early)}" if early else ""
+
+
 def _scope_reason(limits: tuple[Limit, ...]) -> str:
     scopes = ", ".join(f"{limit.id} ({limit.scope.label})" for limit in limits) or "none"
     return f"not in the scope of the breached limit(s): {scopes}"

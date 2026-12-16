@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from test_notify import LIMIT, line, report
 
-from clamper.core.report import FORMATS, json_out, markdown, model, render, terminal
+from clamper.core.report import (
+    FORMATS,
+    json_out,
+    markdown,
+    model,
+    notification,
+    render,
+    terminal,
+)
 
 HOSTILE = "evil\x1b[2J\x1b[31m|`<script>`|\r\nFAKE LINE\x07"
 
@@ -155,3 +164,48 @@ def test_limit_lines_carry_the_decision() -> None:
     assert limit["actual_usd"] == 150.0
     assert limit["forecast_usd"] is None
     assert LIMIT.id == limit["id"]
+
+
+# --- stages -------------------------------------------------------------
+
+AT_STAGE = replace(
+    LIMIT,
+    level="stage",
+    threshold_percent=85.0,
+    stages=(
+        model.StageLine(85.0, "sagemaker-notebook", True),
+        model.StageLine(95.0, "tag env=dev", False),
+    ),
+)
+
+
+def test_every_renderer_shows_which_stages_are_reached() -> None:
+    staged = report(limits=(AT_STAGE,))
+    text = terminal.render(staged)
+    assert "stage 85%: sagemaker-notebook - reached" in text
+    assert "stage 95%: tag env=dev\n" in text
+    assert "stage 85%: sagemaker-notebook (**reached**)" in markdown.render(staged)
+    (limit,) = json_out.to_dict(staged)["limits"]
+    assert limit["level"] == "stage"
+    assert [item["reached"] for item in limit["stages"]] == [True, False]
+
+
+def test_a_stage_is_not_called_over_budget() -> None:
+    staged = report(limits=(AT_STAGE,), acted=(), not_acted=())
+    assert staged.exit_code == model.EXIT_BREACH
+    assert "has reached a stage" in terminal.render(staged)
+    subject = notification.subject(staged)
+    assert "at its 85% stage, nothing left to stop" in subject
+    assert "over budget" not in subject
+
+
+def test_only_targets_the_cap_held_are_counted_as_held() -> None:
+    """A resource waiting for a later stage is not over the cap."""
+    over = report(
+        acted=(),
+        not_acted=(line(model.HELD), line(model.HELD, "i-b"), line(model.SKIPPED, "i-c")),
+        over_cap=True,
+        cap=1,
+    )
+    assert "2 targets held" in notification.subject(over)
+    assert "Over the cap: 2 targets against" in terminal.render(over)

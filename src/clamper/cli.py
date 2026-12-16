@@ -246,6 +246,9 @@ def validate(config: ConfigOption = None) -> None:
     click.echo(
         f"  limits: {', '.join(f'{item.id} ${item.amount_usd:,.2f}' for item in loaded.limits)}"
     )
+    for item in loaded.limits:
+        for stage in item.stages:
+            click.echo(f"  stage:  {item.id} at {stage.at_percent:g}%: {stage.label}")
     click.echo(f"  types:  {', '.join(loaded.targets.types)}")
     click.echo(f"  cap:    {loaded.safety.max_actions_per_run} actions per run")
     if loaded.targets.include_untagged:
@@ -494,7 +497,7 @@ def clamp_command(
     _emit(report, chosen, output_dir)
     if report.over_cap:
         _err(
-            f"Nothing was clamped: {len(report.not_acted)} targets is over the cap of "
+            f"Nothing was clamped: {report.held_count} targets is over the cap of "
             f"{report.cap}. Read the list, then re-run with --yes if it is right."
         )
     if outcome.notify:
