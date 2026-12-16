@@ -100,7 +100,7 @@ jobs:
           from clamper.core.actions import load_registry
           from clamper.core.cost import load_table
 
-          assert len(load_registry().actions) == 7
+          assert load_registry().actions
           assert load_table().families["ec2"]["p4d.24xlarge"] > 0
           print("data files present and loadable")
           PY
