@@ -27,6 +27,7 @@ This module is importable inside a Lambda: standard library and `yaml` only.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -92,9 +93,22 @@ TOP_LEVEL_KEYS = frozenset(
     {"version", "mode", "stack_name", "regions", "limits", "targets", "safety", "notifications"}
 )
 LIMIT_KEYS = frozenset(
-    {"id", "amount_usd", "scope", "warn_percent", "clamp_percent", "notification_type"}
+    {
+        "id",
+        "amount_usd",
+        "scope",
+        "warn_percent",
+        "clamp_percent",
+        "notification_type",
+        "stages",
+    }
 )
 SCOPE_KEYS = frozenset({"kind", "tag", "value"})
+STAGE_KEYS = frozenset({"at_percent", "types", "tag", "value"})
+
+#: AWS allows five notifications on a budget. The warning and the full clamp
+#: take two, and each stage needs its own so Budgets rings when it is reached.
+MAX_STAGES = 3
 TARGET_KEYS = frozenset(
     {
         "managed_tag",
@@ -149,8 +163,40 @@ class Scope:
 
 
 @dataclass(frozen=True)
+class Stage:
+    """An earlier, partial clamp: these types, or this tag, at this percentage.
+
+    A stage can only bring a clamp **forward**. What it names still has to be
+    opted in, in scope and unprotected, and everything it does not name waits
+    for `clamp_percent`. With both `types` and a tag, a resource has to match
+    both.
+
+    The tag here is read from the resource at runtime, so unlike a limit's
+    scope it does not have to be a cost allocation tag.
+    """
+
+    at_percent: float
+    #: Empty means every enabled type.
+    types: tuple[str, ...] = ()
+    tag: str | None = None
+    value: str | None = None
+
+    def covers(self, action_id: str, tags: Mapping[str, str]) -> bool:
+        if self.types and action_id not in self.types:
+            return False
+        return self.tag is None or tags.get(self.tag) == self.value
+
+    @property
+    def label(self) -> str:
+        parts = [", ".join(self.types)] if self.types else []
+        if self.tag is not None:
+            parts.append(f"tag {self.tag}={self.value}")
+        return " with ".join(parts)
+
+
+@dataclass(frozen=True)
 class Limit:
-    """One monthly USD limit, and the two thresholds on it.
+    """One monthly USD limit, and the thresholds on it.
 
     Thresholds are percentages rather than amounts because that is what a
     Budgets notification takes, so the number here and the number in the
@@ -163,14 +209,27 @@ class Limit:
     warn_percent: float = DEFAULT_WARN_PERCENT
     clamp_percent: float = DEFAULT_CLAMP_PERCENT
     notification_type: str = NOTIFICATION_ACTUAL
+    #: Earlier partial clamps, in ascending order, all below `clamp_percent`.
+    stages: tuple[Stage, ...] = ()
+
+    def amount_at(self, percent: float) -> float:
+        return self.amount_usd * percent / 100.0
 
     @property
     def warn_amount(self) -> float:
-        return self.amount_usd * self.warn_percent / 100.0
+        return self.amount_at(self.warn_percent)
 
     @property
     def clamp_amount(self) -> float:
-        return self.amount_usd * self.clamp_percent / 100.0
+        return self.amount_at(self.clamp_percent)
+
+    def clamps_at(self, action_id: str, tags: Mapping[str, str]) -> float:
+        """The percentage at which this limit clamps such a resource: the
+        first stage that covers it, or `clamp_percent`."""
+        for stage in self.stages:
+            if stage.covers(action_id, tags):
+                return stage.at_percent
+        return self.clamp_percent
 
     def budget_name(self, stack_name: str) -> str:
         """The budget AWS will hold for this limit.
@@ -347,8 +406,8 @@ def loads(text: str, *, source: str | None = None, registry: Registry | None = N
             )
 
     registry = registry if registry is not None else load_registry()
-    limits = _limits(raw.get("limits"), source)
     targets = _targets(raw.get("targets"), registry, source)
+    limits = _limits(raw.get("limits"), targets.types, source)
     safety = _safety(raw.get("safety"), source)
     notifications = _notifications(raw.get("notifications"), source)
 
@@ -367,7 +426,7 @@ def loads(text: str, *, source: str | None = None, registry: Registry | None = N
 # --- sections -----------------------------------------------------------
 
 
-def _limits(raw: Any, source: str | None) -> tuple[Limit, ...]:
+def _limits(raw: Any, enabled: tuple[str, ...], source: str | None) -> tuple[Limit, ...]:
     if not isinstance(raw, list) or not raw:
         raise ConfigError(
             f"{_where(source)}: `limits` must be a non-empty list. "
@@ -430,9 +489,97 @@ def _limits(raw: Any, source: str | None) -> tuple[Limit, ...]:
                 warn_percent=warn,
                 clamp_percent=clamp,
                 notification_type=notification_type,
+                stages=_stages(
+                    item.get("stages"),
+                    f"{where}.stages",
+                    warn=warn,
+                    clamp=clamp,
+                    enabled=enabled,
+                    source=source,
+                ),
             )
         )
     return tuple(limits)
+
+
+def _stages(
+    raw: Any,
+    where: str,
+    *,
+    warn: float,
+    clamp: float,
+    enabled: tuple[str, ...],
+    source: str | None,
+) -> tuple[Stage, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw:
+        raise ConfigError(
+            f"{_where(source)}: `{where}` must be a non-empty list. Remove the key to "
+            f"clamp everything at `clamp_percent`."
+        )
+    if len(raw) > MAX_STAGES:
+        raise ConfigError(
+            f"{_where(source)}: `{where}` has {len(raw)} stages, and {MAX_STAGES} is the "
+            f"most. AWS allows five alerts on a budget: the warning, the clamp, and one "
+            f"per stage."
+        )
+
+    stages: list[Stage] = []
+    for index, item in enumerate(raw):
+        at = f"{where}[{index}]"
+        if not isinstance(item, dict):
+            raise ConfigError(f"{_where(source)}: `{at}` must be a mapping.")
+        _reject_unknown(item, STAGE_KEYS, at, source)
+
+        percent = _percent(item.get("at_percent"), f"{at}.at_percent", source)
+        if percent >= clamp:
+            raise ConfigError(
+                f"{_where(source)}: `{at}.at_percent` ({percent:g}) is not below "
+                f"`clamp_percent` ({clamp:g}), where everything is clamped anyway."
+            )
+        if percent < warn:
+            raise ConfigError(
+                f"{_where(source)}: `{at}.at_percent` ({percent:g}) is below "
+                f"`warn_percent` ({warn:g}). The warning has to come first: lower "
+                f"`warn_percent`, or raise the stage."
+            )
+        if stages and percent <= stages[-1].at_percent:
+            raise ConfigError(
+                f"{_where(source)}: `{at}.at_percent` ({percent:g}) is not above the stage "
+                f"before it ({stages[-1].at_percent:g}). List stages in the order they happen."
+            )
+
+        types = tuple(_as_str_list(item.get("types"), f"{at}.types", source))
+        if "types" in item and not types:
+            raise ConfigError(
+                f"{_where(source)}: `{at}.types` is empty. Name the types this stage "
+                f"stops, or remove the key and use `tag`."
+            )
+        missing = [name for name in types if name not in enabled]
+        if missing:
+            raise ConfigError(
+                f"{_where(source)}: `{at}.types` names {missing!r}, not enabled in "
+                f"`targets.types`, so this stage could never stop "
+                f"{'it' if len(missing) == 1 else 'them'}. Enabled: {', '.join(enabled)}."
+            )
+
+        if ("tag" in item) != ("value" in item):
+            raise ConfigError(f"{_where(source)}: `{at}` needs both `tag` and `value`, or neither.")
+        tag = _tag_key(item["tag"], f"{at}.tag", source) if "tag" in item else None
+        if not types and tag is None:
+            raise ConfigError(
+                f"{_where(source)}: `{at}` names no `types` and no `tag`, so it would clamp "
+                f"everything. To clamp everything at {percent:g}%, set `clamp_percent`."
+            )
+        value = item.get("value")
+        if tag is not None and not isinstance(value, str):
+            raise ConfigError(
+                f"{_where(source)}: `{at}.value` must be a quoted string, got {value!r}. "
+                f'YAML reads a bare `true` as a boolean, which is not the tag value "true".'
+            )
+        stages.append(Stage(at_percent=percent, types=types, tag=tag, value=value))
+    return tuple(stages)
 
 
 def _scope(raw: Any, where: str, source: str | None) -> Scope:

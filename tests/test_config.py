@@ -532,3 +532,86 @@ def test_load_of_a_missing_file_says_so(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as excinfo:
         load(tmp_path / "absent.yml")
     assert "Could not read" in str(excinfo.value)
+
+
+# --- stages -------------------------------------------------------------
+
+
+def staged(stages: str, limit: str = "", rest: str = "") -> str:
+    return (
+        "version: 1\nlimits:\n  - id: whole-account\n    amount_usd: 500\n"
+        + limit
+        + f"    stages: {stages}\n"
+        + rest
+    )
+
+
+def test_a_limit_has_no_stages_unless_it_says_so() -> None:
+    assert loads(MINIMAL).limits[0].stages == ()
+
+
+def test_stages_are_read_in_order() -> None:
+    (limit,) = loads(
+        staged(
+            "[{at_percent: 80, types: [sagemaker-notebook]}, "
+            "{at_percent: 90, tag: env, value: dev}]"
+        )
+    ).limits
+    assert [(item.at_percent, item.label) for item in limit.stages] == [
+        (80.0, "sagemaker-notebook"),
+        (90.0, "tag env=dev"),
+    ]
+
+
+def test_a_resource_clamps_at_the_first_stage_that_covers_it() -> None:
+    (limit,) = loads(
+        staged(
+            "[{at_percent: 80, types: [ec2-instance], tag: env, value: dev}, "
+            "{at_percent: 90, types: [ec2-instance]}]"
+        )
+    ).limits
+    assert limit.clamps_at("ec2-instance", {"env": "dev"}) == 80.0
+    assert limit.clamps_at("ec2-instance", {"env": "prod"}) == 90.0
+    # Both halves of a stage have to match.
+    assert limit.clamps_at("rds-instance", {"env": "dev"}) == 100.0
+
+
+@pytest.mark.parametrize(
+    ("stages", "message"),
+    [
+        ("[]", "non-empty list"),
+        ("[{at_percent: 85}]", "names no `types` and no `tag`"),
+        ("[{types: [ec2-instance]}]", "at_percent` must be a number"),
+        ("[{at_percent: 100, types: [ec2-instance]}]", "not below `clamp_percent`"),
+        ("[{at_percent: 70, types: [ec2-instance]}]", "below `warn_percent`"),
+        ("[{at_percent: 85, types: []}]", "is empty"),
+        ("[{at_percent: 85, types: [ec2]}]", "not enabled"),
+        ("[{at_percent: 85, tag: env}]", "both `tag` and `value`"),
+        ("[{at_percent: 85, value: dev}]", "both `tag` and `value`"),
+        ("[{at_percent: 85, tag: dev, value: true}]", "quoted string"),
+        ("[{at_percent: 85, type: [ec2-instance]}]", "did you mean `types`"),
+        (
+            "[{at_percent: 90, types: [ec2-instance]}, {at_percent: 85, types: [rds-instance]}]",
+            "not above the stage before it",
+        ),
+        (
+            "["
+            + ", ".join(f"{{at_percent: {n}, types: [ec2-instance]}}" for n in (81, 82, 83, 84))
+            + "]",
+            "five alerts",
+        ),
+    ],
+)
+def test_a_stage_that_does_not_mean_what_it_says_is_refused(stages: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        loads(staged(stages))
+
+
+def test_a_stage_cannot_name_a_type_that_is_turned_off() -> None:
+    """It would read as though something is stopped early that never is."""
+    text = staged(
+        "[{at_percent: 85, types: [rds-instance]}]",
+        rest="targets:\n  types: [ec2-instance]\n",
+    )
+    with pytest.raises(ConfigError, match="not enabled in `targets.types`"):
+        loads(text)
