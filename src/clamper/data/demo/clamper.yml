@@ -12,6 +12,9 @@ limits:
     amount_usd: 1000
     warn_percent: 80
     clamp_percent: 100
+    stages:
+      - at_percent: 90
+        types: [sagemaker-notebook, redshift-cluster]
   - id: team-ml
     amount_usd: 500
     scope:

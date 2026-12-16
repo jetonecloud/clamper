@@ -89,7 +89,8 @@ def _notes(config: Config, actions: Iterable[object]) -> tuple[str, ...]:
     ]
     if any(limit.stages for limit in config.limits):
         notes.append(
-            "Targets marked `stopped early` go at that stage; the rest wait for the full clamp."
+            "Targets marked `stopped early` go at that stage; the rest wait for the full clamp. "
+            "`clamper simulate --at PERCENT` shows one stage on its own."
         )
     if config.dry_run:
         notes.append(

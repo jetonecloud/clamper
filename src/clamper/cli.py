@@ -517,6 +517,14 @@ def simulate(
             help="Treat every limit as breached, whatever the real spend is.",
         ),
     ] = False,
+    at: Annotated[
+        float | None,
+        typer.Option(
+            "--at",
+            metavar="PERCENT",
+            help="Treat every limit as at this percentage, to try out one stage.",
+        ),
+    ] = None,
     config: ConfigOption = None,
     formats: FormatOption = None,
     output_dir: OutputOption = None,
@@ -530,6 +538,10 @@ def simulate(
     so not even the ledger table is written. What you try out is the code
     that will run in the Lambda, not a separate demo path.
     """
+    if at is not None and assume_breach:
+        raise _fail("--at and --assume-breach both set the spend. Use one.")
+    if at is not None and not 0 < at <= 1000:
+        raise _fail(f"--at is a percentage of the limit, above 0 and at most 1000, got {at:g}.")
     loaded = _load_config(config)
     chosen = _formats(formats)
     aws = _aws(profile, region, role_arn)
@@ -540,6 +552,10 @@ def simulate(
 
     def spend(limit: Limit) -> Spend:
         found = real(limit)
+        if at is not None:
+            # No forecast: a real one could cross a later threshold than the
+            # percentage somebody asked to see.
+            return replace(found, actual=limit.amount_at(at), forecast=None, error=None)
         if not assume_breach:
             return found
         # Exactly at the clamp threshold, so the decision is a breach and
@@ -570,6 +586,11 @@ def simulate(
         notes += (
             "--assume-breach: every limit was treated as exactly at its clamp threshold. "
             "The real spend did not decide this run.",
+        )
+    if at is not None:
+        notes += (
+            f"--at: every limit was treated as having spent exactly {at:g}% of its amount. "
+            f"The real spend did not decide this run.",
         )
     _emit(replace(report, notes=notes + report.notes), chosen, output_dir)
     raise typer.Exit(report.exit_code)

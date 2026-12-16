@@ -66,6 +66,38 @@ def test_assume_breach_clamps_on_paper_whatever_the_spend(
     assert state_of(moto_ec2, instance) == "running"
 
 
+def test_simulate_at_a_percentage_shows_one_stage(
+    tmp_path: Path, cli_aws: Any, moto_ec2: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "read_spend", spend_reader(1.0))
+    dev = launch(moto_ec2, tags={**MANAGED, "env": "dev"})
+    prod = launch(moto_ec2, tags=MANAGED)
+    path = write_config(tmp_path)
+    path.write_text(
+        path.read_text(encoding="utf-8")
+        + "    stages:\n      - {at_percent: 85, tag: env, value: dev}\n",
+        encoding="utf-8",
+    )
+
+    def would_stop(percent: str) -> set[str]:
+        result = runner.invoke(
+            cli.app, ["simulate", "--at", percent, "--config", str(path), "-f", "json"]
+        )
+        return {line["target_id"] for line in json.loads(result.stdout)["acted"]}
+
+    assert would_stop("84.9") == set()
+    assert would_stop("85") == {dev}
+    assert would_stop("100") == {dev, prod}
+    assert state_of(moto_ec2, dev) == "running"
+
+
+@pytest.mark.parametrize("args", [["--at", "0"], ["--at", "85", "--assume-breach"]])
+def test_simulate_refuses_a_spend_that_makes_no_sense(tmp_path: Path, args: list[str]) -> None:
+    result = runner.invoke(cli.app, ["simulate", *args, "--config", str(write_config(tmp_path))])
+    assert result.exit_code == 2
+    assert "--at" in result.stderr
+
+
 @pytest.mark.parametrize("kind", ["enforcer", "operator"])
 def test_policy_from_the_starter_config_is_the_committed_example(tmp_path: Path, kind: str) -> None:
     """So the regeneration hint in test_policy.py works: `clamper init`, then

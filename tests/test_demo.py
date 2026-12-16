@@ -65,3 +65,8 @@ def test_clamper_demo_writes_json_that_parses(no_aws: None, tmp_path: Path) -> N
     for kind in ("plan", "run"):
         document = json.loads((tmp_path / f"clamper-{kind}-report.json").read_text())
         assert document["kind"] == kind
+
+
+def test_the_demo_shows_what_a_stage_stops_early(no_aws: None) -> None:
+    early = {line.target_id for line in demo.run_demo().plan.acted if "early" in line.detail}
+    assert early == {"research-notebook", "bi-warehouse"}
