@@ -12,6 +12,7 @@ Commands, grouped by what they can do to an account:
   `policy`, `deploy --template-only`.
 - **Read only:** `plan`, `status`, `ledger`, `doctor`, `simulate`.
 - **Write to Clamper's own stack:** `deploy`.
+- **Write a record to Clamper's own ledger:** `pause`, `resume`.
 - **Write to your resources, through the actuator:** `clamp`, `release`.
 
 Exit codes, as in Crosswind:
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import Annotated, Any
@@ -46,11 +48,13 @@ from clamper.core.config import Config, ConfigError, Limit
 from clamper.core.discover import discover
 from clamper.core.ledger import CLAMP_ID, Ledger, LedgerError, MemoryLedger
 from clamper.core.names import StackNames
+from clamper.core.pause import PauseError, new_pause, new_resume, parse_duration, state_at
 from clamper.core.plan import build_plan
 from clamper.core.policy import PolicyError, enforcer_policy, operator_policy
 from clamper.core.policy import render as render_policy
 from clamper.core.release import release, release_report
 from clamper.core.report import EXTENSIONS, FORMATS, history, model, render
+from clamper.core.report.text import ascii_only
 from clamper.core.resources import handler_for
 from clamper.core.session import Clients, Identity
 from clamper.core.status import build_status
@@ -335,12 +339,14 @@ def ledger_command(
     ] = None,
     config: ConfigOption = None,
     fmt: LedgerFormat = "terminal",
-    limit: Annotated[int, typer.Option("--limit", help="How many runs to list.", min=1)] = 20,
+    limit: Annotated[
+        int, typer.Option("--limit", help="How many runs, and pauses, to list.", min=1)
+    ] = 20,
     profile: ProfileOption = None,
     region: RegionOption = None,
     role_arn: RoleOption = None,
 ) -> None:
-    """The record of every clamp run, or every entry of one. Read-only.
+    """The record of every clamp run and pause, or every entry of one. Read-only.
 
     Listing exits 0. Showing one run exits 1 if anything in it is still
     clamped and 2 if an entry's outcome is unknown.
@@ -358,10 +364,11 @@ def ledger_command(
     try:
         if clamp_id is None:
             clamps = store.history(limit=limit)
+            pauses = store.pauses()[:limit]
             click.echo(
-                history.history_json(clamps)
+                history.history_json(clamps, pauses)
                 if fmt == "json"
-                else history.history_text(clamps, store.table_name),
+                else history.history_text(clamps, store.table_name, pauses),
                 nl=False,
             )
             raise typer.Exit(0)
@@ -445,6 +452,68 @@ def release_command(
     raise typer.Exit(report.exit_code)
 
 
+@app.command()
+def pause(
+    length: Annotated[
+        str, typer.Option("--for", metavar="DURATION", help="How long: 90m, 24h, 3d. 31d at most.")
+    ],
+    reason: Annotated[
+        str, typer.Option("--reason", help="Why, for the ledger and every report until it ends.")
+    ] = "",
+    config: ConfigOption = None,
+    profile: ProfileOption = None,
+    region: RegionOption = None,
+    role_arn: RoleOption = None,
+) -> None:
+    """Stop nothing for a limited time, even over a limit.
+
+    Takes effect at the enforcer's next run, with no deploy, and ends by
+    itself. It releases nothing: what is already stopped stays stopped. A
+    second pause replaces the first.
+    """
+    try:
+        new = new_pause(parse_duration(length), actor="", reason=reason)
+    except PauseError as exc:
+        raise _fail(str(exc)) from exc
+    loaded = _load_config(config)
+    aws = _aws(profile, region, role_arn)
+    try:
+        _ledger(aws, loaded).record_pause(replace(new, actor=aws.actor))
+    except LedgerError as exc:
+        raise _fail(str(exc)) from exc
+    click.echo(f"Enforcement is paused until {new.until}. Nothing new is stopped before then.")
+    click.echo("Spending is not limited in the meantime. To end it early: clamper resume")
+
+
+@app.command()
+def resume(
+    config: ConfigOption = None,
+    profile: ProfileOption = None,
+    region: RegionOption = None,
+    role_arn: RoleOption = None,
+) -> None:
+    """End a pause now. The enforcer's next run enforces every limit again."""
+    loaded = _load_config(config)
+    aws = _aws(profile, region, role_arn)
+    store = _ledger(aws, loaded)
+    try:
+        current = state_at(store.pauses(), datetime.now(UTC))
+        if current.active is None and current.error is None:
+            click.echo("Enforcement is not paused. Nothing to resume.")
+            return
+        store.record_pause(new_resume(actor=aws.actor))
+    except LedgerError as exc:
+        raise _fail(str(exc)) from exc
+    if current.active:
+        click.echo(f"Ended: {ascii_only(current.active.summary)}.")
+    else:
+        click.echo(f"Cleared: {ascii_only(current.error)}.")
+    click.echo(
+        f"Every limit is enforced again from the next run, within "
+        f"{loaded.safety.reconcile_hours} hours. `clamper clamp` runs it now."
+    )
+
+
 @app.command("clamp")
 def clamp_command(
     yes: Annotated[
@@ -505,6 +574,8 @@ def clamp_command(
             "No notification was sent: a clamp run by hand reports here. The ledger has the "
             "record, and `clamper status` shows it."
         )
+    if report.pause and report.breached:
+        _err("Nothing was clamped: enforcement is paused. `clamper resume` ends the pause.")
     raise typer.Exit(report.exit_code)
 
 

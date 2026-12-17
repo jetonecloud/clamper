@@ -1,6 +1,6 @@
 """The ledger, as `clamper ledger` prints it.
 
-Two views: one line per clamp run, and every entry of one run. Plain ASCII
+Two views: one line per clamp run and per pause, and every entry of one run. Plain ASCII
 like the terminal report, and JSON for anything that wants to parse it.
 Free text — descriptions, error messages, skip reasons — goes through
 `ascii_only`, because the ledger is untrusted input as far as a terminal is
@@ -13,17 +13,20 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from clamper.core.ledger import Clamp, Entry
+from clamper.core.pause import Pause
 from clamper.core.report.text import ascii_only, money
 
-HISTORY_SCHEMA_VERSION = "1.0"
+HISTORY_SCHEMA_VERSION = "1.1"
 
 
-def history_text(clamps: Sequence[Clamp], table: str) -> str:
+def history_text(clamps: Sequence[Clamp], table: str, pauses: Sequence[Pause] = ()) -> str:
     if not clamps:
-        return f"The ledger ({ascii_only(table)}) has no clamp runs yet.\n"
+        empty = f"The ledger ({ascii_only(table)}) has no clamp runs yet."
+        return "\n".join([empty, *_pauses(pauses)]) + "\n"
     out = [f"Clamp runs in {ascii_only(table)}, newest first:", ""]
     out.append(f"  {'clamp id':<24} {'when':<26} {'mode':<8} {'limit':<20} {'spend':>12}  actor")
     for clamp in clamps:
@@ -32,7 +35,21 @@ def history_text(clamps: Sequence[Clamp], table: str) -> str:
             f"{ascii_only(clamp.limit_id):<20} {money(clamp.spend):>12}  {ascii_only(clamp.actor)}"
         )
     out += ["", "Show one: clamper ledger <clamp-id>"]
+    out += _pauses(pauses)
     return "\n".join(out) + "\n"
+
+
+def _pauses(pauses: Sequence[Pause]) -> list[str]:
+    if not pauses:
+        return []
+    out = ["", "Pauses in enforcement, newest first:", ""]
+    for item in pauses:
+        what = "resumed" if item.is_resume else f"paused until {ascii_only(item.until)}"
+        why = f"  ({ascii_only(item.reason)})" if item.reason else ""
+        out.append(
+            f"  {ascii_only(item.created_at[:19]):<20} {what:<40} {ascii_only(item.actor)}{why}"
+        )
+    return out
 
 
 def clamp_text(clamp: Clamp) -> str:
@@ -81,8 +98,14 @@ def _state(state: Any) -> str:
     )
 
 
-def history_json(clamps: Sequence[Clamp]) -> str:
-    return _dump({"schema_version": HISTORY_SCHEMA_VERSION, "clamps": [_header(c) for c in clamps]})
+def history_json(clamps: Sequence[Clamp], pauses: Sequence[Pause] = ()) -> str:
+    return _dump(
+        {
+            "schema_version": HISTORY_SCHEMA_VERSION,
+            "clamps": [_header(c) for c in clamps],
+            "pauses": [asdict(item) for item in pauses],
+        }
+    )
 
 
 def clamp_json(clamp: Clamp) -> str:

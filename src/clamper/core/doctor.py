@@ -26,6 +26,8 @@ is a clamp that never happened or a notification nobody got:
    compares its digest with the function's `CodeSha256`. A WARN rather
    than a FAIL: a different Clamper or PyYAML version on this machine
    changes the digest too, and that is not necessarily wrong.
+8. **Enforcement is not paused.** A WARN: somebody asked for it and it ends
+   by itself, but until then a breach stops nothing.
 
 Importable inside a Lambda, though only the CLI uses it. The credentials
 check lives in the CLI, because it decides whether the rest can run.
@@ -35,12 +37,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 from clamper.core.budgets import Spend
 from clamper.core.config import SCOPE_TAG, Config, Limit
+from clamper.core.ledger import Ledger, LedgerError
 from clamper.core.names import StackNames
+from clamper.core.pause import state_at
+from clamper.core.report.text import clean
 from clamper.core.session import Clients
 
 PASS = "PASS"
@@ -75,9 +81,24 @@ def run_checks(
     checks.extend(cost_tag_checks(config, clients))
     checks.extend(budget_checks(config, read_spend))
     checks.append(schedule_check(config, clients))
+    checks.append(pause_check(config, clients))
     if expected_code_sha256 is not None:
         checks.append(deployed_check(config, clients, expected_code_sha256))
     return checks
+
+
+def pause_check(config: Config, clients: Clients) -> Check:
+    name = "not paused"
+    try:
+        records = Ledger(clients, StackNames(config.stack_name).table).pauses()
+    except LedgerError as exc:
+        return Check(name, FAIL, str(exc))
+    state = state_at(records, datetime.now(UTC))
+    if state.error:
+        return Check(name, FAIL, state.error)
+    if state.active:
+        return Check(name, WARN, f"{clean(state.active.summary)}. `clamper resume` ends it now")
+    return Check(name, PASS, "a breach is enforced")
 
 
 def stack_check(config: Config, clients: Clients) -> Check:

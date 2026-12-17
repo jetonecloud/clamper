@@ -1,7 +1,7 @@
 """`clamper status`: how close each limit is, and what is stopped right now.
 
-Two reads: `DescribeBudget` for every limit, and the ledger's `active()` and
-`pending()`. Nothing is discovered, because the question is "what has
+Two reads: `DescribeBudget` for every limit, and the ledger's `active()`,
+`pending()` and `pauses()`. Nothing is discovered, because the question is "what has
 Clamper done", and the ledger is the only place that knows.
 
 A pending entry is listed under NOT CLAMPED as outcome unknown, which makes
@@ -15,11 +15,13 @@ Importable inside a Lambda, though only the CLI uses it.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from clamper.core.budgets import Spend
 from clamper.core.config import Config, Limit
 from clamper.core.decide import decide
 from clamper.core.ledger import LedgerError, LedgerStore
+from clamper.core.pause import PauseState, state_at
 from clamper.core.report import lines, model
 
 
@@ -35,13 +37,18 @@ def build_status(
     errors: list[str] = []
     active: list[model.Line] = []
     pending: list[model.Line] = []
+    pause = PauseState()
     try:
         active = [lines.from_entry(entry) for entry in ledger.active()]
         pending = [lines.from_entry(entry) for entry in ledger.pending()]
+        pause = state_at(ledger.pauses(), datetime.now(UTC))
     except LedgerError as exc:
         # A ledger that cannot be read is not an empty one. Saying "nothing
         # is clamped" here would be the falsely-clean report.
         errors.append(f"ledger: {exc}")
+
+    if pause.error:
+        errors.append(pause.error)
 
     notes: list[str] = []
     if active:
@@ -67,4 +74,5 @@ def build_status(
         cap=config.safety.max_actions_per_run,
         errors=tuple(errors),
         notes=tuple(notes),
+        pause=pause.active,
     )
