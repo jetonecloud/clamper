@@ -8,7 +8,7 @@ point.
 | File | Who uses it | How often | Generated |
 |---|---|---|---|
 | [`enforcer-policy.example.json`](enforcer-policy.example.json) | The enforcer Lambda's role | Every reconcile | Yes |
-| [`operator-policy.example.json`](operator-policy.example.json) | A person running `plan`, `status`, `release`, `clamp` | Whenever | Yes |
+| [`operator-policy.example.json`](operator-policy.example.json) | A person running `plan`, `status`, `release`, `clamp`, `pause` | Whenever | Yes |
 | [`deploy-policy.json`](deploy-policy.json) | A person running `clamper deploy` | Once, and on upgrades | No |
 
 Unlike Preflight and Crosswind, none of these is read-only. Clamper has to
@@ -68,7 +68,8 @@ example files here are exactly what the generator emits today.
 ## The operator's policy
 
 For a person or a CI job running `clamper plan`, `status`, `ledger`,
-`release` and `clamp`. The enforcer's writes and ledger access, plus the
+`release`, `clamp`, `pause` and `resume`. Holding it means being able to pause
+enforcement for up to 31 days. The enforcer's writes and ledger access, plus the
 reads those commands make that the enforcer never does: SageMaker endpoint,
 Redshift Serverless workgroup and EKS Fargate profile visibility for the
 plan, the stack's own resource list for self-exclusion,

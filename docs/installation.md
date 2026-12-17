@@ -113,7 +113,7 @@ are in [`iam/`](../iam/README.md):
 |---|---|
 | `clamper deploy` | [`deploy-policy.json`](../iam/deploy-policy.json): broad, used once and on upgrades |
 | `plan`, `status`, `ledger`, `doctor`, `simulate` | The read statements of the operator policy |
-| `clamp`, `release` | The full [operator policy](../iam/operator-policy.example.json) |
+| `clamp`, `release`, `pause`, `resume` | The full [operator policy](../iam/operator-policy.example.json) |
 | Nothing at all | `demo`, `init`, `validate`, `policy`, `deploy --template-only` |
 
 `clamper policy --kind operator --account <id>` prints the operator policy
@@ -177,7 +177,8 @@ way, which is why it is a warning and not a failure.
 
 `clamper doctor` also fails if the six-hourly reconcile schedule has been
 disabled. Without it, only the Budgets alert — once per budget per period —
-wakes the enforcer.
+wakes the enforcer. It warns while enforcement is
+[paused](configuration.md#pausing-enforcement).
 
 ### Removing Clamper
 

@@ -57,6 +57,7 @@ clamper status                         RDS, Lambda, SageMaker, Redshift,
 clamper ledger    ----- reads ----->   DynamoDB ledger
 clamper release   --- writes via --->  core/actuator.py
 clamper clamp     --- writes via --->  core/actuator.py
+clamper pause     ----- writes ---->   DynamoDB ledger
 
 clamper deploy    --- deploys ----->   +------------------------------+
                                        | CloudFormation stack         |
@@ -99,6 +100,7 @@ rather than from STS, so the enforcer's role needs no `sts:*` at all.
 ```
 reconcile()                            enforcer/run.py
    |
+   +-- paused? then stop nothing        core/pause.py
    +-- read each limit's budget         core/budgets.py
    +-- classify: ok|warn|stage|clamp    core/decide.py
    +-- if stage or clamp:
@@ -698,6 +700,35 @@ Without `applied_state` the check is not possible: "the instance is running"
 could mean "somebody started it" or "the clamp failed", and those need
 opposite handling.
 
+### Pauses
+
+A release does not change the spend, so while the limit is still breached the
+next run stops the same resources again. A pause is the answer to that: until
+it ends, the enforcer stops nothing.
+
+```
+pk = "#pause"        sk = created_at          until, actor, reason
+                                              (no until: a resume)
+```
+
+- **In the ledger, not in `clamper.yml`.** The config travels in the zip, so
+  a key there would need a deploy and the rights to make one. The person
+  releasing a clamp already has write access to the ledger.
+- **Appended, never overwritten.** The newest record decides and the rest are
+  the history. Resuming writes a record too.
+- **It always ends**, after 31 days at most. An open-ended one would be a way
+  to switch enforcement off and forget it.
+- **A record that does not add up is ignored and reported.** Longer than the
+  maximum, dated in the future, or unreadable: the run enforces and exits 2.
+- **`release --pause-for` records the pause first.** In the other order, a
+  scheduled run in between would stop what was just started.
+- **A run reads it once, at the start.** One already under way when somebody
+  pauses finishes what it was doing.
+
+The alternative was for the enforcer to leave alone anything released since
+the breach. It was rejected: a release would then silently exempt a resource
+for the rest of the month, with nothing to say when that ends.
+
 ### Never pruned
 
 No TTL attribute, and no `clamper prune`. The ledger is the record of every
@@ -860,6 +891,8 @@ When one goes out, decided in `reconcile()` so the Lambda and a hand-run
   reconcile until the month ended. If the same limits would clamp the same
   targets as a dry run already recorded this month, the run records nothing
   new and sends nothing.
+- **A breach during a pause**, when Budgets rang. The subject says the limit is
+  not being enforced, and until when.
 - **Errors** when Budgets rang, or when a limit is breached — the cases in
   which a hole in enforcement matters.
 

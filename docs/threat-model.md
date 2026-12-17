@@ -156,8 +156,18 @@ write to is a way to make `release` do something odd.
   enforcer role has item-level access to this one table and nothing else; the
   CLI user needs it too, which is in the deploy policy.
 
+- **A pause is bounded.** A record longer than 31 days or dated in the future
+  is ignored, and the run enforces and reports it.
+
 What this does **not** protect against: someone with write access to the
-table can *delete* entries, which makes a clamp unreleasable through Clamper.
+table can pause enforcement, with `clamper pause` or by writing the record,
+and can do it again when it ends. Every pause stays in the ledger with the
+actor it was written with, `status` and `doctor` show it, and a Budgets alert
+during one says the limit is not enforced. But pausing sends no notification
+of its own, so give the operator policy only to people you would let switch
+enforcement off.
+
+They can also *delete* entries, which makes a clamp unreleasable through Clamper.
 The resources are still there and still startable by hand, so this is a
 nuisance rather than a loss, and point-in-time recovery is enabled on the
 table so it is a recoverable nuisance.
@@ -327,6 +337,7 @@ Accepted, and listed so nobody is surprised.
 | A clamp is an outage, and a release is not instant | Inherent. Documented, and `dry-run` is the default so the first run is never the live one. |
 | Four of nine write actions' tag conditions are from secondary sources | Failure mode is a condition that never matches — narrower than intended, not wider. Runtime tag check is the real guard. |
 | Someone with table write access can delete ledger entries | Resources remain startable by hand; PITR is on. A nuisance, not a loss. |
+| Someone with table write access can pause enforcement | The same people can already release everything. 31 days at most per pause, recorded, and shown by `status` and `doctor`. |
 | The ledger says what is currently stopped | Inherent to being able to restore it. Treat it as internal. |
 | Publishing to the topic can force a reconcile | The reconcile reads real spend, so it can only act when acting is correct. Denial-of-wallet bounded by Lambda's free tier and cheaper to achieve other ways. |
 | Instance-store and in-memory state is lost on stop | Inherent to stopping. Named in the README's Limitations. |

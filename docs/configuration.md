@@ -226,6 +226,38 @@ guarantee rather than a fallback: AWS sends an actual-spend alert once per
 budget per period, so without it one missed delivery would mean no clamp
 until next month.
 
+## Pausing enforcement
+
+A pause is not a key in this file. It is a command, because the moment you
+need one is the wrong moment for a deploy.
+
+```sh
+clamper release --all --pause-for 24h              # put it back, and keep it up
+clamper pause --for 3d --reason "month-end batch"  # stop nothing for three days
+clamper resume                                     # enforce again now
+```
+
+Releasing does not lower the spend. While a limit is still breached, the next
+run finds the same breach and stops the same resources again. `clamper
+release` says so when it applies. A pause prevents it without raising the
+limit or tagging anything.
+
+- **Nothing is stopped during a pause**, under any limit, in a scheduled run
+  or by `clamper clamp`. That includes a database AWS restarted after seven
+  days. Spending is not limited in the meantime.
+- **It releases nothing by itself.** What is already stopped stays stopped.
+- **It always ends.** Durations are `90m`, `24h` or `3d`, up to 31 days. The
+  first run after it enforces every limit as usual. A new pause replaces the
+  one before it.
+- **It is visible.** `status`, `clamp`, `release` and `ledger` show who paused
+  it, until when and why, and `doctor` warns. If a Budgets alert arrives
+  during a pause, the notification says the limit is not being enforced.
+  Pausing itself sends no notification.
+- **It needs the operator policy**, like `release`.
+
+`clamper simulate` ignores a pause: it shows what a run would stop without
+one.
+
 ## `notifications`
 
 | Key | Meaning |

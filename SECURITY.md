@@ -66,6 +66,9 @@ The part worth reading twice.
   `clamper deploy` from a workflow a pull request can trigger.
 - **Whoever can tag can opt a resource in, or remove its protection.** Use
   selectors rather than tags where `ec2:CreateTags` is widely held.
+- **Whoever can write to the ledger can pause enforcement**, for up to 31 days
+  at a time. That is everyone holding the operator policy. A pause is
+  recorded and shown by `clamper status` and `clamper doctor`.
 - **A clamp is an outage**, and reversible is not lossless: instance-store
   volumes, RAM and a notebook's local disk are lost on stop.
 - **It works in hours, not cents**, and cannot stop money already spent or

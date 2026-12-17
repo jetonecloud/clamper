@@ -75,7 +75,14 @@ clamper ledger                          # every clamp run
 clamper simulate --assume-breach        # a dry run of a real breach
 clamper simulate --at 85                # what would stop at 85% of the limit
 clamper release 20261113t153000z-a1b2c3 # put back what that run stopped
+clamper pause --for 24h                 # stop nothing for a day
+clamper resume                          # end a pause early
 ```
+
+Releasing does not change the spend. If the limit is still breached, the next
+run stops the same resources again, within six hours by default. To keep them
+running, add `--pause-for 24h` to the release. A pause always ends by itself.
+See [`docs/configuration.md`](docs/configuration.md#pausing-enforcement).
 
 Exit codes: `0` nothing to do, `1` a limit is breached or something is
 clamped, `2` something could not be checked or done.
