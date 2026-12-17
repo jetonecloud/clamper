@@ -56,11 +56,17 @@ from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 from botocore.exceptions import BotoCoreError, ClientError
 
 from clamper.core.actuator import Result
+from clamper.core.pause import Pause
 from clamper.core.session import Clients
 
 #: The header item for a clamp run. A sort key that no target key can
 #: collide with, because `#` is not legal in any AWS resource identifier.
 CLAMP_SORT_KEY = "#clamp"
+
+#: The partition holding every pause and resume. Not a legal clamp id, so it
+#: cannot collide with a run, and its items carry no `status`, so they never
+#: appear in the status index.
+PAUSE_KEY = "#pause"
 
 STATUS_PENDING = "pending"
 STATUS_CLAMPED = "clamped"
@@ -338,6 +344,10 @@ class LedgerStore(Protocol):
 
     def history(self, limit: int = 50) -> tuple[Clamp, ...]: ...
 
+    def record_pause(self, pause: Pause) -> Pause: ...
+
+    def pauses(self) -> tuple[Pause, ...]: ...
+
 
 def new_clamp_id(*, now: datetime | None = None) -> str:
     """A sortable, readable, unguessable-enough clamp id.
@@ -492,6 +502,12 @@ class Ledger:
         self._put(released.to_item())
         return released
 
+    def record_pause(self, pause: Pause) -> Pause:
+        """Append a pause or a resume. Nothing is overwritten: the newest
+        record decides, and the older ones are the history."""
+        self._put({"pk": PAUSE_KEY, "sk": pause.created_at, **pause.to_item()})
+        return pause
+
     # --- reading --------------------------------------------------------
 
     def entries_for(self, clamp_id: str) -> tuple[Entry, ...]:
@@ -570,6 +586,20 @@ class Ledger:
         headers.sort(key=lambda clamp: clamp.created_at, reverse=True)
         return tuple(headers[:limit])
 
+    def pauses(self) -> tuple[Pause, ...]:
+        """Every pause and resume, newest first.
+
+        A consistent read: a release that pauses first is racing a scheduled
+        run, and a stale answer here is everything stopped again.
+        """
+        items = self._query(
+            KeyConditionExpression="pk = :pk",
+            ExpressionAttributeValues=_encode({":pk": PAUSE_KEY}),
+            ScanIndexForward=False,
+            ConsistentRead=True,
+        )
+        return tuple(Pause.from_item(item) for item in items)
+
     # --- the two DynamoDB calls -----------------------------------------
 
     def _put(self, item: Mapping[str, Any]) -> None:
@@ -614,6 +644,7 @@ class MemoryLedger:
     def __init__(self) -> None:
         self._clamps: dict[str, Clamp] = {}
         self._entries: dict[tuple[str, str], Entry] = {}
+        self._pauses: list[Pause] = []
 
     @property
     def table_name(self) -> str:
@@ -706,6 +737,13 @@ class MemoryLedger:
     def history(self, limit: int = 50) -> tuple[Clamp, ...]:
         ordered = sorted(self._clamps.values(), key=lambda clamp: clamp.created_at, reverse=True)
         return tuple(ordered[:limit])
+
+    def record_pause(self, pause: Pause) -> Pause:
+        self._pauses.append(pause)
+        return pause
+
+    def pauses(self) -> tuple[Pause, ...]:
+        return tuple(sorted(self._pauses, key=lambda item: item.created_at, reverse=True))
 
 
 # --- helpers ------------------------------------------------------------
