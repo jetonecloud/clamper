@@ -39,6 +39,9 @@ def render(report: model.Report) -> str:
     # suggest that something else might have.
     if report.dry_run and report.kind in {model.KIND_RUN, model.KIND_RELEASE}:
         out.append("DRY-RUN: nothing was changed.")
+    if report.pause:
+        out.append(f"PAUSED: {ascii_only(report.pause.summary)}")
+        out.append("    Nothing new is clamped until then. `clamper resume` ends it now.")
 
     if report.limits:
         out += ["", "LIMITS"]
@@ -150,6 +153,8 @@ def _verdict(report: model.Report) -> str:
             return "Exit 1: over the cap; nothing was clamped."
         if report.stopped_count or report.active:
             return "Exit 1: resources are clamped."
+        if report.pause:
+            return "Exit 1: a limit is breached, and enforcement is paused."
         if all(limit.level == LEVEL_STAGE for limit in report.breached):
             return "Exit 1: a limit has reached a stage."
         return "Exit 1: a limit is breached."

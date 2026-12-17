@@ -8,10 +8,11 @@ Only AWS is replaced, and the spend, which is passed in so a test can say
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from support import REGION
+from support import REGION, record_clamp
 from test_resource_ec2 import launch
 from test_resource_rds import make_instance
 
@@ -21,6 +22,7 @@ from clamper.core.budgets import Spend
 from clamper.core.config import Config, Limit, loads
 from clamper.core.discover import discover
 from clamper.core.ledger import STATUS_CLAMPED, STATUS_DRY_RUN, STATUS_SKIPPED, MemoryLedger
+from clamper.core.pause import new_pause, new_resume
 from clamper.core.report import model
 from clamper.core.resources import handler_for
 from clamper.core.targets import SelfIdentity
@@ -422,3 +424,93 @@ def test_a_dry_run_reports_each_stage_once(clients_moto: Any, moto_ec2: Any) -> 
     repeat, _ = run(clients_moto, cfg, spend=90.0, ledger=ledger)
     full, _ = run(clients_moto, cfg, spend=120.0, ledger=ledger)
     assert [item.notify for item in (stage, repeat, full)] == [True, False, True]
+
+
+# --- a pause ------------------------------------------------------------
+
+
+def paused(length: timedelta = timedelta(hours=24), *, ago: timedelta | None = None) -> Any:
+    ledger = MemoryLedger()
+    started = datetime.now(UTC) - (ago or timedelta())
+    ledger.record_pause(new_pause(length, actor="ops", reason="month end", now=started))
+    return ledger
+
+
+def test_a_paused_breach_stops_nothing_and_says_who_paused_it(
+    clients_moto: Any, moto_ec2: Any
+) -> None:
+    instance = launch(moto_ec2, tags=MANAGED)
+    outcome, ledger = run(clients_moto, config(), spend=150.0, ledger=paused())
+    report = outcome.report
+
+    assert state_of(moto_ec2, instance) == "running"
+    assert ledger.history() == ()
+    assert report.acted == ()
+    (line,) = report.not_acted
+    assert (line.target_id, line.status) == (instance, model.PAUSED)
+    assert "by ops: month end" in line.detail
+    # Breached and not enforced, on purpose: not a hole in the report.
+    assert report.exit_code == model.EXIT_BREACH
+    assert outcome.notify is False
+
+
+def test_a_paused_breach_is_told_when_budgets_rings(clients_moto: Any, moto_ec2: Any) -> None:
+    launch(moto_ec2, tags=MANAGED)
+    outcome, _ = run(clients_moto, config(), spend=150.0, ledger=paused(), trigger=TRIGGER_ALERT)
+    assert outcome.notify is True
+
+
+def test_enforcement_starts_again_by_itself_when_a_pause_ends(
+    clients_moto: Any, moto_ec2: Any
+) -> None:
+    instance = launch(moto_ec2, tags=MANAGED)
+    ended = paused(timedelta(hours=1), ago=timedelta(hours=2))
+    outcome, _ = run(clients_moto, config(), spend=150.0, ledger=ended)
+    assert state_of(moto_ec2, instance) == "stopped"
+    assert outcome.report.pause is None
+
+
+def test_a_resume_ends_a_pause_early(clients_moto: Any, moto_ec2: Any) -> None:
+    instance = launch(moto_ec2, tags=MANAGED)
+    ledger = paused(ago=timedelta(minutes=1))
+    ledger.record_pause(new_resume(actor="ops"))
+    run(clients_moto, config(), spend=150.0, ledger=ledger)
+    assert state_of(moto_ec2, instance) == "stopped"
+
+
+def test_a_forged_pause_is_enforced_through_and_reported(clients_moto: Any, moto_ec2: Any) -> None:
+    instance = launch(moto_ec2, tags=MANAGED)
+    ledger = paused(timedelta(days=3650))
+    outcome, _ = run(clients_moto, config(), spend=150.0, ledger=ledger)
+    assert state_of(moto_ec2, instance) == "stopped"
+    assert any("longer than 31 days" in error for error in outcome.report.errors)
+    assert outcome.report.exit_code == model.EXIT_ATTENTION
+
+
+def test_a_pause_over_the_cap_is_reported_as_a_pause(clients_moto: Any, moto_ec2: Any) -> None:
+    for _ in range(2):
+        launch(moto_ec2, tags=MANAGED)
+    capped = config(extra="safety:\n  max_actions_per_run: 1\n")
+    outcome, _ = run(clients_moto, capped, spend=150.0, ledger=paused())
+    assert outcome.report.over_cap is False
+    assert outcome.report.count(model.PAUSED) == 2
+
+
+def test_a_pause_also_leaves_what_aws_restarted_running(clients_moto: Any, moto_rds: Any) -> None:
+    make_instance(moto_rds, "db-1")
+    ledger = paused()
+    record_clamp(
+        ledger,
+        ("db-1",),
+        action_id="rds-instance",
+        previous={"status": "available"},
+        applied={"status": "stopped"},
+    )
+    outcome, _ = run(clients_moto, config(), spend=10.0, ledger=ledger)
+    assert outcome.report.count(model.RESTOPPED) == 0
+    assert len(ledger.active()) == 1
+
+    # And the first run after the pause does it.
+    ledger.record_pause(new_resume(actor="ops"))
+    outcome, _ = run(clients_moto, config(), spend=10.0, ledger=ledger)
+    assert outcome.report.count(model.RESTOPPED) == 1

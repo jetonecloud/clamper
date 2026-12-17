@@ -15,12 +15,15 @@ The run, in order:
    they are reported as outcome unknown, never as done.
 2. **Re-stop** anything Clamper stopped that AWS started again by itself —
    RDS and Aurora after seven days — and say so.
+   Not while enforcement is paused.
 3. **Decide** every limit from `DescribeBudget`. Not from the SNS message,
    which is a doorbell and is never parsed.
 4. If any limit is breached, or has reached a stage: **discover, select, and
    clamp** each target the thresholds reached so far cover,
    recording before acting and settling from what the actuator reports.
-   Over the cap, nothing is clamped and the report says why.
+   Over the cap, nothing is clamped and the report says why. While
+   enforcement is paused, nothing is clamped either, and each target is
+   listed as paused.
 
 Every write goes through the one `Actuator`, built once with `dry_run` from
 the config (or forced by the caller) and never changed. In dry-run the
@@ -53,6 +56,7 @@ from clamper.core.ledger import (
     LedgerStore,
     new_clamp_id,
 )
+from clamper.core.pause import state_at
 from clamper.core.report import lines, model
 from clamper.core.resources import Candidate, handler_for
 from clamper.core.targets import DROP_PROTECTED, Selection, SelfIdentity, select
@@ -102,6 +106,12 @@ def reconcile(
     acted: list[model.Line] = []
     not_acted: list[model.Line] = []
 
+    # Read once, so one run cannot change its mind half way through. Like
+    # every other ledger read, a failure aborts the run.
+    pause = state_at(ledger.pauses(), moment)
+    if pause.error:
+        errors.append(pause.error)
+
     # 1 and 2: the ledger's own housekeeping. Never in dry-run, which acts
     # on nothing; and a dry-run ledger has no clamped entries to re-stop.
     settled = 0
@@ -113,11 +123,14 @@ def reconcile(
         not_acted.extend(line for line in settled_lines if line.needs_attention)
         acted.extend(line for line in settled_lines if not line.needs_attention)
 
-        restop_lines, restop_errors = _restop(ledger, actuator, live_state, registry)
-        restopped = sum(1 for line in restop_lines if line.status == model.RESTOPPED)
-        errors.extend(restop_errors)
-        acted.extend(line for line in restop_lines if line.status == model.RESTOPPED)
-        not_acted.extend(line for line in restop_lines if line.status != model.RESTOPPED)
+        # A pause means nothing is stopped, and a re-stop is a stop. The
+        # entry stays active, so the first run after the pause does it.
+        if pause.active is None:
+            restop_lines, restop_errors = _restop(ledger, actuator, live_state, registry)
+            restopped = sum(1 for line in restop_lines if line.status == model.RESTOPPED)
+            errors.extend(restop_errors)
+            acted.extend(line for line in restop_lines if line.status == model.RESTOPPED)
+            not_acted.extend(line for line in restop_lines if line.status != model.RESTOPPED)
 
     # 3: decide.
     decisions = [decide(read_spend(limit)) for limit in config.limits]
@@ -147,6 +160,9 @@ def reconcile(
                 if item.threshold_percent is not None
             },
         )
+        if pause.active is not None:
+            # Nothing is going to be clamped, so the cap has nothing to hold.
+            selection = replace(selection, over_cap=False)
         if override_cap and selection.over_cap:
             overridden = len(selection.targets)
             selection = replace(selection, over_cap=False)
@@ -156,7 +172,13 @@ def reconcile(
             if item.category != DROP_PROTECTED
         ]
 
-        if selection.over_cap:
+        if pause.active is not None:
+            not_acted.extend(
+                lines.from_candidate(item, model.PAUSED, pause.active.summary)
+                for item in selection.targets
+            )
+            not_acted.extend(dropped)
+        elif selection.over_cap:
             not_acted.extend(
                 lines.from_candidate(
                     item,
@@ -206,6 +228,7 @@ def reconcile(
         clamp_id=clamp_id,
         errors=tuple(errors),
         notes=_notes(already_reported, actuator.dry_run, overridden, config),
+        pause=pause.active,
     )
     return Outcome(
         report=report,

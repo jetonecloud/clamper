@@ -44,6 +44,8 @@ def subject(report: model.Report) -> str:
         body = f"dry-run: would stop {plural(report.count(model.WOULD_CLAMP), 'resource')}"
     elif report.attention or report.errors:
         body = "needs attention: something could not be checked or stopped"
+    elif report.breached and report.pause:
+        body = f"{_crossed(report)}, NOT enforced: paused until {report.pause.until}"
     elif report.breached:
         body = f"{_crossed(report)}, nothing left to stop"
     elif report.warned:
@@ -94,6 +96,12 @@ def body(report: model.Report) -> str:
             f"max_actions_per_run ({report.cap}). That is more likely a stray tag than a "
             f"real need, so Clamper waits for a person. Raise the cap, or run "
             f"`clamper clamp --yes` if you mean it.",
+        ]
+    if report.pause:
+        out += [
+            "",
+            f"PAUSED: {clean(report.pause.summary)}. Clamper stops nothing new until then.",
+            "To enforce the limit again now: `clamper resume`.",
         ]
     if report.errors:
         out += ["", "COULD NOT CHECK:"]

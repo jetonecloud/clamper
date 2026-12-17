@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from test_notify import LIMIT, line, report
 
+from clamper.core.pause import Pause
 from clamper.core.report import (
     FORMATS,
     json_out,
@@ -126,6 +127,7 @@ TOP_LEVEL = {
     "summary",
     "clamp_id",
     "release_command",
+    "pause",
     "limits",
     "acted",
     "not_acted",
@@ -209,3 +211,34 @@ def test_only_targets_the_cap_held_are_counted_as_held() -> None:
     )
     assert "2 targets held" in notification.subject(over)
     assert "Over the cap: 2 targets against" in terminal.render(over)
+
+
+# --- a pause ------------------------------------------------------------
+
+
+def test_every_renderer_says_enforcement_is_paused() -> None:
+    pause = Pause(
+        created_at="2026-11-13T15:30:00.000000+00:00",
+        actor="cli:ops",
+        until="2026-11-14T15:30:00+00:00",
+        reason=HOSTILE,
+    )
+    paused = report(acted=(), not_acted=(line(model.PAUSED),), pause=pause)
+    text = terminal.render(paused)
+    assert "PAUSED: enforcement is paused until 2026-11-14T15:30:00+00:00, by cli:ops" in text
+    assert "enforcement is paused." in text.splitlines()[-1]
+    assert "**Paused.**" in markdown.render(paused)
+    body = notification.body(paused)
+    assert "PAUSED: " in body and "clamper resume" in body
+    for rendered in (text, markdown.render(paused), body):
+        assert "\x1b" not in rendered
+    assert json_out.to_dict(paused)["pause"]["until"] == pause.until
+
+
+def test_the_subject_says_a_paused_breach_is_not_enforced() -> None:
+    """Not "nothing left to stop", which reads as though it worked."""
+    pause = Pause(created_at="x", actor="a" * 80, until="2026-11-14T15:30:00+00:00")
+    subject = notification.subject(
+        report(acted=(), not_acted=(line(model.PAUSED),), clamp_id=None, pause=pause)
+    )
+    assert "NOT enforced: paused until 2026-11-14T15:30:00+00:00" in subject

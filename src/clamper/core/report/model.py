@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from clamper.core.decide import ENFORCED_LEVELS, LEVEL_UNKNOWN, LEVEL_WARN, Decision
+from clamper.core.pause import Pause
 
 KIND_PLAN = "plan"
 KIND_RUN = "run"
@@ -40,6 +41,7 @@ WOULD_RELEASE = "would-release"
 FAILED = "failed"
 PENDING = "pending"
 HELD = "held"
+PAUSED = "paused"
 SKIPPED = "skipped"
 PROTECTED = "protected"
 EXCLUDED = "excluded"
@@ -181,6 +183,8 @@ class Report:
     notes: tuple[str, ...] = ()
     #: For `status`: what is currently stopped by Clamper.
     active: tuple[Line, ...] = ()
+    #: The pause in force when this was made, if there was one.
+    pause: Pause | None = None
 
     @property
     def dry_run(self) -> bool:

@@ -40,6 +40,11 @@ def render(report: model.Report) -> str:
     ]
     if report.dry_run and report.kind != model.KIND_PLAN:
         out += ["", "> **Dry-run.** Nothing was changed."]
+    if report.pause:
+        out += [
+            "",
+            f"> **Paused.** {cell(report.pause.summary)}. Nothing new is clamped until then.",
+        ]
 
     if report.limits:
         out += ["", "| Limit | Scope | Spend | Limit | % | Level |", "|---|---|---:|---:|---:|---|"]

@@ -3,7 +3,7 @@
 `--format json` on `plan`, `status`, `clamp`, `release`, `simulate` and
 `demo` writes one JSON object. This is its contract.
 
-Schema version: `1.1`. Additive changes — a new key, a new status — bump the
+Schema version: `1.2`. Additive changes — a new key, a new status — bump the
 minor version. Anything that removes or renames a key, or changes a type,
 bumps the major. Consumers should check `schema_version` and refuse a major
 they do not know.
@@ -16,7 +16,7 @@ different questions.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"1.1"` |
+| `schema_version` | string | `"1.2"` |
 | `tool` | string | Always `"clamper"` |
 | `tool_version` | string | The Clamper version that wrote it |
 | `kind` | string | `plan`, `run`, `status` or `release` |
@@ -31,6 +31,7 @@ different questions.
 | `summary` | object | Counts; see below |
 | `clamp_id` | string or null | The ledger id of the run this report describes, if it opened one |
 | `release_command` | string or null | The exact command to undo this run. Null unless something was really stopped |
+| `pause` | object or null | The pause in force: `created_at`, `actor`, `until` and `reason` (may be empty). Null when enforcement is not paused. Read by `status`, `clamp` and the enforcer; always null elsewhere. Added in 1.2 |
 | `limits` | list of limit objects | Every configured limit, as decided |
 | `acted` | list of line objects | What was done, or would be: see statuses |
 | `not_acted` | list of line objects | Opted in and **not** done, each with a reason. Still costing money |
@@ -97,6 +98,7 @@ Tag values never appear in any line.
 | `failed` | `not_acted` | AWS refused the call. `detail` has its error |
 | `pending` | `not_acted` | **Outcome unknown**: a run stopped between recording and confirming |
 | `held` | `not_acted` | Over the cap; nothing was clamped |
+| `paused` | `not_acted` | Would have been clamped, and enforcement is paused. Added in 1.2 |
 | `skipped` | `not_acted` | Not clampable now: already stopped, a read replica, out of scope, waiting for a later stage... |
 | `excluded` | `not_acted` | Clamper's own resource |
 | `protected` | `protected` | Carries the protect tag |
