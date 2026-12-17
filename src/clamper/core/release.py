@@ -45,7 +45,9 @@ from botocore.exceptions import BotoCoreError, ClientError
 from clamper.core.actions import Registry, UnknownAction, load_registry
 from clamper.core.actuator import Actuator, Call, Result
 from clamper.core.config import MODE_DRY_RUN, MODE_ENFORCE, REGION
+from clamper.core.decide import Decision
 from clamper.core.ledger import Entry, LedgerStore
+from clamper.core.pause import Pause
 from clamper.core.report import lines, model
 from clamper.core.resources import handler_for
 from clamper.core.session import Clients
@@ -293,6 +295,36 @@ def _describe(exc: Exception) -> str:
         error = exc.response.get("Error", {}) if isinstance(exc.response, dict) else {}
         return f"{error.get('Code') or 'ClientError'} - {error.get('Message') or ''}".strip()
     return str(exc)
+
+
+def stays_released(decisions: Iterable[Decision], pause: Pause | None) -> str | None:
+    """Whether the next run will undo this release, in a sentence.
+
+    `None` when there is nothing to say: every limit is known to be under its
+    thresholds. A release does not change the spend, so over a limit the
+    next run finds the same breach and stops the same resources.
+    """
+    if pause is not None:
+        return (
+            f"Enforcement is paused until {pause.until}. If a limit is still breached then, "
+            f"the next run stops what is opted in again."
+        )
+    decided = tuple(decisions)
+    breached = [item.limit.id for item in decided if item.breached]
+    if breached:
+        return (
+            f"STILL OVER: {', '.join(breached)}. The enforcer's next run will stop what it "
+            f"covers again. To keep it running: `clamper pause --for 24h`, or raise the limit "
+            f"and deploy."
+        )
+    unknown = [item.limit.id for item in decided if item.unknown]
+    if unknown:
+        return (
+            f"The spend for {', '.join(unknown)} could not be read. If it is still over, the "
+            f"enforcer's next run will stop what it covers again; `clamper pause --for 24h` "
+            f"prevents that."
+        )
+    return None
 
 
 # --- the report ---------------------------------------------------------

@@ -79,6 +79,13 @@ def test_the_five_things_appear_in_order() -> None:
     assert positions[1:] == sorted(positions[1:])
 
 
+def test_the_undo_says_how_to_make_it_last() -> None:
+    """Released while over the limit, everything would stop again in hours."""
+    text = notification.body(report())
+    assert text.index("clamper release 2026") < text.index("--pause-for 24h")
+    assert "--pause-for" not in notification.body(report(acted=(), clamp_id=None))
+
+
 def test_a_failure_is_named_in_the_subject() -> None:
     assert "1 NOT stopped" in notification.subject(report())
 

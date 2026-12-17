@@ -31,7 +31,7 @@ different questions.
 | `summary` | object | Counts; see below |
 | `clamp_id` | string or null | The ledger id of the run this report describes, if it opened one |
 | `release_command` | string or null | The exact command to undo this run. Null unless something was really stopped |
-| `pause` | object or null | The pause in force: `created_at`, `actor`, `until` and `reason` (may be empty). Null when enforcement is not paused. Read by `status`, `clamp` and the enforcer; always null elsewhere. Added in 1.2 |
+| `pause` | object or null | The pause in force: `created_at`, `actor`, `until` and `reason` (may be empty). Null when enforcement is not paused. Read by `status`, `clamp`, `release` and the enforcer; always null elsewhere. Added in 1.2 |
 | `limits` | list of limit objects | Every configured limit, as decided |
 | `acted` | list of line objects | What was done, or would be: see statuses |
 | `not_acted` | list of line objects | Opted in and **not** done, each with a reason. Still costing money |

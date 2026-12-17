@@ -45,6 +45,7 @@ from clamper.core.actions import load_registry
 from clamper.core.actuator import Actuator
 from clamper.core.budgets import Spend, read_spend
 from clamper.core.config import Config, ConfigError, Limit
+from clamper.core.decide import decide
 from clamper.core.discover import discover
 from clamper.core.ledger import CLAMP_ID, Ledger, LedgerError, MemoryLedger
 from clamper.core.names import StackNames
@@ -52,7 +53,7 @@ from clamper.core.pause import PauseError, new_pause, new_resume, parse_duration
 from clamper.core.plan import build_plan
 from clamper.core.policy import PolicyError, enforcer_policy, operator_policy
 from clamper.core.policy import render as render_policy
-from clamper.core.release import release, release_report
+from clamper.core.release import release, release_report, stays_released
 from clamper.core.report import EXTENSIONS, FORMATS, history, model, render
 from clamper.core.report.text import ascii_only
 from clamper.core.resources import handler_for
@@ -399,6 +400,14 @@ def release_command(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Say what would be restored; change nothing.")
     ] = False,
+    pause_for: Annotated[
+        str | None,
+        typer.Option(
+            "--pause-for",
+            metavar="DURATION",
+            help="Also pause enforcement, so the next run does not stop it again: 90m, 24h, 3d.",
+        ),
+    ] = None,
     config: ConfigOption = None,
     formats: FormatOption = None,
     output_dir: OutputOption = None,
@@ -412,11 +421,18 @@ def release_command(
     config in dry-run must never leave a clamp made in enforce unreleasable.
     It has its own --dry-run instead. Anything changed by hand since the
     clamp is a conflict and is left alone unless --force.
+
+    While a limit is still breached, the enforcer's next run stops the same
+    resources again. --pause-for prevents that for a while.
     """
     if (clamp_id is None) == (not release_all):
         raise _fail("name one clamp id, or pass --all. Not both, and not neither.")
     if clamp_id is not None and not CLAMP_ID.match(clamp_id):
         raise _fail(f"{clamp_id!r} is not a clamp id. `clamper ledger` lists them.")
+    try:
+        length = parse_duration(pause_for) if pause_for is not None else None
+    except PauseError as exc:
+        raise _fail(f"--pause-for: {exc}") from exc
     loaded = _load_config(config)
     chosen = _formats(formats)
     aws = _aws(profile, region, role_arn)
@@ -432,7 +448,19 @@ def release_command(
         which = f"clamp {clamp_id}" if clamp_id else "the ledger"
         suffix = f" for {target}" if target else ""
         _err(f"nothing in {which} is still clamped{suffix}. Nothing to release.")
+        if length is not None:
+            _err(f"Enforcement was NOT paused. To pause it: clamper pause --for {pause_for}")
         raise typer.Exit(0)
+
+    # Paused before anything is released. The other way round, a scheduled
+    # run in between would stop what was just put back.
+    try:
+        if length is not None and not dry_run:
+            why = f"release of {clamp_id or 'everything clamped'}"
+            store.record_pause(new_pause(length, actor=aws.actor, reason=why))
+        paused = state_at(store.pauses(), datetime.now(UTC)).active
+    except LedgerError as exc:
+        raise _fail(str(exc)) from exc
 
     outcomes = release(
         entries,
@@ -448,7 +476,16 @@ def release_command(
         actor=aws.actor,
         account=aws.identity.account,
     )
-    _emit(report, chosen, output_dir)
+    if length is not None and dry_run:
+        next_run: str | None = f"--pause-for {pause_for}: enforcement would be paused first."
+    elif loaded.dry_run or not report.acted:
+        next_run = None  # Nothing was put back, or the enforcer stops nothing.
+    else:
+        read = _spend_reader(aws, loaded)
+        next_run = stays_released([decide(read(limit)) for limit in loaded.limits], paused)
+    if next_run:
+        report = replace(report, notes=(next_run, *report.notes))
+    _emit(replace(report, pause=paused), chosen, output_dir)
     raise typer.Exit(report.exit_code)
 
 

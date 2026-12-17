@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from support import REGION, record_clamp
+import pytest
+from support import REGION, record_clamp, spend_reader
 from test_resource_ec2 import launch
 from typer.testing import CliRunner
 
@@ -129,3 +130,80 @@ def test_one_clamp_or_all_but_not_both_or_neither(tmp_path: Path) -> None:
     both = runner.invoke(cli.app, ["release", CLAMP, "--all", "--config", path])
     assert neither.exit_code == 2 and both.exit_code == 2
     assert "or pass --all" in neither.stderr
+
+
+# --- what the next run would do -----------------------------------------
+
+
+def invoke(tmp_path: Path, *args: str, mode: str = "enforce") -> Any:
+    return runner.invoke(
+        cli.app, ["release", CLAMP, *args, "--config", str(write_config(tmp_path, mode))]
+    )
+
+
+@pytest.mark.parametrize(
+    ("amount", "mode", "expected"),
+    [
+        (150.0, "enforce", "STILL OVER: whole-account"),
+        (None, "enforce", "could not be read"),
+        (10.0, "enforce", None),
+        (150.0, "dry-run", None),
+    ],
+)
+def test_release_says_if_the_next_run_would_undo_it(
+    tmp_path: Path,
+    cli_aws: Any,
+    stack_ledger: Any,
+    moto_ec2: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    amount: float | None,
+    mode: str,
+    expected: str | None,
+) -> None:
+    monkeypatch.setattr(cli, "read_spend", spend_reader(amount))
+    record_clamp(stack_ledger, (stopped(moto_ec2),), clamp_id=CLAMP)
+    result = invoke(tmp_path, mode=mode)
+    assert result.exit_code == 0, result.output
+    if expected is None:
+        assert "clamper pause" not in result.stdout
+    else:
+        assert expected in result.stdout
+        assert "clamper pause --for 24h" in result.stdout
+
+
+def test_pause_for_keeps_a_release_released(
+    tmp_path: Path,
+    cli_aws: Any,
+    stack_ledger: Any,
+    moto_ec2: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Over the limit, release, and then the run that used to undo it."""
+    monkeypatch.setattr(cli, "read_spend", spend_reader(150.0))
+    instance_id = launch(moto_ec2, tags={"clamper:managed": "true"})
+    moto_ec2.stop_instances(InstanceIds=[instance_id])
+    record_clamp(stack_ledger, (instance_id,), clamp_id=CLAMP)
+
+    result = invoke(tmp_path, "--pause-for", "24h")
+    assert result.exit_code == 0, result.output
+    assert "Enforcement is paused until" in result.stdout
+    assert "STILL OVER" not in result.stdout
+
+    again = runner.invoke(cli.app, ["clamp", "--config", str(write_config(tmp_path))])
+    assert "[paused]" in again.stdout
+    assert state_of(moto_ec2, instance_id) in {"pending", "running"}
+
+
+def test_pause_for_is_not_recorded_when_nothing_is_released(
+    tmp_path: Path, cli_aws: Any, stack_ledger: Any, moto_ec2: Any
+) -> None:
+    nothing = invoke(tmp_path, "--pause-for", "24h")
+    assert nothing.exit_code == 0
+    assert "NOT paused" in nothing.stderr
+
+    record_clamp(stack_ledger, (stopped(moto_ec2),), clamp_id=CLAMP)
+    dry = invoke(tmp_path, "--pause-for", "24h", "--dry-run")
+    assert "would be paused" in dry.stdout
+    assert invoke(tmp_path, "--pause-for", "soon").exit_code == 2
+    assert stack_ledger.pauses() == ()
+    assert [entry.status for entry in stack_ledger.entries_for(CLAMP)] == [STATUS_CLAMPED]

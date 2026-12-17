@@ -114,6 +114,8 @@ def body(report: model.Report) -> str:
             "To put everything back:",
             f"    {report.release_command}",
             "or one resource at a time with `clamper release <clamp-id> --target <id>`.",
+            "While the limit is still over, the next run stops it all again. To prevent that,",
+            "add `--pause-for 24h` to the command above.",
         ]
     out += [
         "",
