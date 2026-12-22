@@ -68,6 +68,11 @@ A limit can be daily, monthly, quarterly or annual. A daily limit beside a
 monthly one catches a runaway on the day it starts, not at the end of the
 month. See [`docs/configuration.md`](docs/configuration.md#period).
 
+What a limit stopped stays stopped until you release it. With
+`release: period-end` on the limit, Clamper puts it back itself once the
+budget has reset and every limit is under, so a daily limit's clamp lasts
+about a day. See [`docs/configuration.md`](docs/configuration.md#release).
+
 It does not have to stop everything at once. A limit can have stages, for
 example notebooks at 85%, anything tagged `env=dev` at 95%, and the rest at
 100%. See [`docs/configuration.md`](docs/configuration.md#stages).
