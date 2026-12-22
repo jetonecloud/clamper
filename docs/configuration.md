@@ -75,6 +75,7 @@ limits:
 | `period` | `monthly` | `daily`, `monthly`, `quarterly` or `annually`. See [below](#period). |
 | `warn_percent` | `80` | A warning notification at this percentage of the amount. |
 | `clamp_percent` | `100` | Clamp at this percentage. Above 100 is allowed — "clamp at 120%" is a real policy — up to 1000. Must not be below `warn_percent`. |
+| `release` | `manual` | `manual` or `period-end`: who puts back what this limit stopped. See [below](#release). |
 | `notification_type` | `actual` | `actual` or `forecasted`. See below. |
 | `stages` | none | Earlier clamps of part of what is opted in. See [below](#stages). |
 | `scope` | whole account | `kind: account`, or `kind: tag` with `tag` and `value`. |
@@ -125,9 +126,10 @@ Budgets takes to see the spend.
   is refused.
 - **It cannot be `forecasted`.** A forecast of one day is a guess about
   hours not yet billed. A daily limit clamps on actual spend.
-- **A clamp outlasts the day.** What a daily limit stopped stays stopped
-  after midnight, until somebody releases it. `clamper release` says when
-  the day resets and suggests a pause of exactly that long.
+- **A clamp outlasts the day** unless the limit says
+  [`release: period-end`](#release). By default what a daily limit stopped
+  stays stopped after midnight, until somebody releases it. `clamper release`
+  says when the day resets and suggests a pause of exactly that long.
 
 Quarterly and annual limits suit a fixed allocation, such as a grant or a
 quarter's budget for a team. All four can have stages and either scope.
@@ -147,6 +149,59 @@ until the tag is active.
 
 A tag scope also narrows what that limit clamps: when only `team-ml` is
 breached, only resources carrying `team=ml` are candidates.
+
+### `release`
+
+Who puts back what this limit stopped. `manual`, the default, is a person
+running `clamper release`. With `period-end` the enforcer does it once the
+budget period the clamp was made in is over.
+
+```yaml
+limits:
+  - id: burn-rate
+    amount_usd: 200
+    period: daily
+    release: period-end
+```
+
+Here, what stops on Tuesday comes back early on Wednesday, with no one awake.
+It is the same release a person would run: the state the ledger recorded, and
+nothing changed by hand since is overwritten.
+
+**It is not at midnight.** It happens at the first scheduled run after the
+period ends, so up to `safety.reconcile_hours` later, and only when:
+
+- every limit that caused the clamp has `release: period-end` in the
+  deployed config, and its period is over. A clamp caused by a daily and a
+  monthly limit together waits for the month;
+- **every limit is under its thresholds**, stages included, and could be
+  read. Budgets can report yesterday's spend for hours after midnight, and
+  while it does nothing is started. A different limit still over holds it too,
+  even one with a scope of its own;
+- no other clamp still holds the same resource;
+- the clamp is at least an hour old, so nothing is started while it is still
+  stopping;
+- `mode` is `enforce`. In dry-run the enforcer changes nothing, in either
+  direction.
+
+A [pause](#pausing-enforcement) does not prevent it: a pause stops nothing
+new, and this stops nothing.
+
+**You are told.** The clamp notification says from when it will be undone,
+`clamper status` says so for every active clamp, and a second notification
+says what was put back. A resource somebody changed since the clamp is left
+alone and reported once. A start that AWS refuses is tried again at the next
+run.
+
+Think about whether you want it before setting it:
+
+- **The cause may still be there.** A runaway job comes back with the
+  instance it runs on, spends another day's limit, and is stopped again. That
+  caps it at about the limit per day, and nobody has to act for it to
+  continue. Leave it `manual` where a breach should make somebody look.
+- **It suits things that can come and go**, like development machines and
+  batch capacity, better than a database, which takes minutes to hours to
+  start.
 
 ### `stages`
 
@@ -293,7 +348,8 @@ limit or tagging anything.
 - **Nothing is stopped during a pause**, under any limit, in a scheduled run
   or by `clamper clamp`. That includes a database AWS restarted after seven
   days. Spending is not limited in the meantime.
-- **It releases nothing by itself.** What is already stopped stays stopped.
+- **It releases nothing by itself.** What is already stopped stays stopped,
+  apart from what a limit with `release: period-end` puts back.
 - **It always ends.** Durations are `90m`, `24h` or `3d`, up to 31 days. The
   first run after it enforces every limit as usual. A new pause replaces the
   one before it.
@@ -343,5 +399,6 @@ what was stopped, what was **not** stopped and why, and the exact
 | `` `include_untagged: true` also needs untagged_acknowledgement `` | Both keys, with the exact sentence. |
 | `` `warn_percent` (90) is above `clamp_percent` (80) `` | The warning has to come first. |
 | `` `limits[0].stages[0].at_percent` (70) is below `warn_percent` (80) `` | Lower `warn_percent`, or raise the stage. |
+| `` `limits[0].release` must be one of manual, period-end `` | There is no `true` or `auto`. `period-end` says when. |
 | `` `safety.reconcile_hours` is 48 `` | 24 at most. A breach should not sit unenforced for days. |
 | `` `notifications.email` ... is not a single email address `` | One address. Subscribe more to the topic after deploying. |

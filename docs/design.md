@@ -183,7 +183,7 @@ an RDS instance AWS restarted on its own (below).
 A budget's `TimeUnit` is `DAILY`, `MONTHLY`, `QUARTERLY` or `ANNUALLY`, and
 each limit's `period` picks one. Clamper does not do period arithmetic for
 the spend: `DescribeBudget` reports what AWS has counted for the current
-period, whatever it is. Three places do need to know where a period starts
+period, whatever it is. Four places do need to know where a period starts
 and ends, and `Limit.period_start` and `period_end` give them the UTC
 calendar boundary:
 
@@ -192,6 +192,8 @@ calendar boundary:
 - **The release warning.** A daily breach ends by itself at midnight UTC, so
   the release says when and suggests a pause of that length rather than a
   day.
+- **Release at the period's end** (see [below](#release-when-the-period-ends)):
+  a clamp may be undone once the period it was made in is over.
 - **The deployed budget check.** `read_spend` compares the budget's
   `TimeUnit` with the config. An edited amount is a warning, because the
   figure is still the right figure. A different period makes the figure the
@@ -727,14 +729,57 @@ resource is read and compared to `applied_state`:
   Reported, left alone, and the entry stays `clamped`. `--force` restores
   anyway, and says in the output that it overrode a conflict.
 
-Release is an explicit human command, so it **ignores `mode`**. A config
+`clamper release` is an explicit human command, so it **ignores `mode`**. A config
 moved back to `dry-run` must never leave a clamp made in `enforce`
 unreleasable. It has its own `--dry-run` instead, which reads every resource
 and writes nothing, not even to the ledger.
 
+A release AWS refuses settles the entry to `release-failed`, which is still
+active: the resource is still stopped, so the release can be run again. Only
+an entry with nothing left to restore is closed, because the resource was
+deleted or was already back.
+
 Without `applied_state` the check is not possible: "the instance is running"
 could mean "somebody started it" or "the clamp failed", and those need
 opposite handling.
+
+### Release when the period ends
+
+A limit with `release: period-end` has the enforcer undo its clamps after the
+budget resets. `core/period_end.py` decides which, and hands them to the same
+`release()` the CLI uses, without `--force`.
+
+- **Opt-in, per limit.** A clamp means somebody should look. Undoing it
+  unattended is right for some limits and wrong for others, and only the
+  person writing the limit knows which.
+- **Decided from the clamp's own header.** It records which limits caused the
+  run and when. All of them have to be `period-end` in the config now, and
+  each one's period, counted from the clamp, has to be over. A limit removed
+  from the config counts as manual.
+- **Only when every limit is known to be under.** Not just the clamp's own:
+  the next step of the same run would stop the resource again if any limit
+  covering it were over. Working out coverage would need a discovery the run
+  otherwise does not make, so any breach holds everything. That errs toward
+  staying stopped.
+- **Which also handles a stale figure.** AWS does not say how soon after
+  midnight `ActualSpend` returns to zero. Clamper does not assume: while the
+  figure still reads over, nothing moves. An unreadable budget holds it too.
+- **An hour's grace after the clamp.** A clamp at 23:58 is due at midnight,
+  when an RDS instance is still `stopping` and would look like a conflict.
+- **Twice clamped means both have to be due.** A resource started by hand and
+  stopped again has two active entries. The newest is restored, since it
+  recorded the last state anybody chose.
+- **Problems are told once.** A conflict stays a conflict at every run, four
+  times a day. The enforcer writes it on the entry (`error_code`), and does
+  not send a problem that is already there. The entry stays `clamped`, and the
+  exit code stays 2 for as long as it lasts.
+- **Before the re-stop.** A database AWS restarted after seven days, whose
+  period is over, is already back. Re-stopping first would stop it and then
+  fail to start it.
+
+Rejected: a schedule of its own at five past midnight. The figure is most
+likely to be stale then, and the reconcile that follows would have to do the
+same work anyway.
 
 ### Pauses
 
@@ -918,6 +963,8 @@ When one goes out, decided in `reconcile()` so the Lambda and a hand-run
 - **Anything Clamper did**, or was stopped from doing by the cap, always: a
   clamp, a re-stop, a pending entry settled after a crash, a run held over
   the cap.
+- **Anything put back at a period's end**, and the first time something could
+  not be.
 - **A warning only on a run Budgets triggered.** Budgets rings the alerts
   topic once per threshold per period; the schedule runs four times a day.
   Warning on every scheduled run would send the same email 120 times a

@@ -80,6 +80,7 @@ tool.
 | `types: [ec2-terminate]` | **Rejected.** No such row exists and none can: the registry refuses to load a destructive verb. |
 | `protect_tag: ""` to disable protection | **Rejected.** An empty or whitespace tag key fails validation. |
 | `period: daily` on a limit sized for a month | **Possible, and the same residual risk** as a low amount: a $3,000 daily limit is a higher bar, a $100 daily limit sized like a monthly one is a lower one. Visible in the diff and in every report, which name the period. Until it is deployed, the budget still counts the old period and the limit is reported unknown rather than compared. |
+| `release: period-end` on a limit that was manual | **Possible.** The enforcer then starts what that limit stopped, after its period ends and with every limit under. It cannot start anything Clamper did not stop, or restore anything but the recorded state. Visible in the diff, in `status` and in every notification. |
 | `max_actions_per_run: 100000` | **Accepted, and visible.** The cap is the user's to set. It is reported in `plan`, `status` and every notification, so a raised cap is not a quiet one. |
 | A stage that clamps something never opted in | **Not possible.** A stage filters targets that already passed opt-in, scope and protection. It can make a clamp earlier, not wider. |
 | `include_untagged: true` | **Rejected unless** `untagged_acknowledgement` is also the exact sentence. Two keys, one of them a sentence a reviewer will notice in a diff. |
@@ -167,6 +168,16 @@ actor it was written with, `status` and `doctor` show it, and a Budgets alert
 during one says the limit is not enforced. But pausing sends no notification
 of its own, so give the operator policy only to people you would let switch
 enforcement off.
+
+With a limit set to `release: period-end`, they can also get something
+**started without a person**. The enforcer trusts a clamp's recorded limit and
+time to decide that it is over, so an entry forged with an old date is
+released at the next run. The bounds are those of any release: the id and
+values are validated, the live state has to match what the entry says Clamper
+set, and the enforcer's role can only write to what is tagged or selected for
+Clamper. So the worst case is starting something opted in that is stopped,
+which a notification then reports. With every limit `manual`, the enforcer
+never starts anything.
 
 They can also *delete* entries, which makes a clamp unreleasable through Clamper.
 The resources are still there and still startable by hand, so this is a
@@ -339,6 +350,7 @@ Accepted, and listed so nobody is surprised.
 | Several write actions' tag conditions are from secondary sources | Failure mode is a condition that never matches — narrower than intended, not wider. Runtime tag check is the real guard. |
 | Someone with table write access can delete ledger entries | Resources remain startable by hand; PITR is on. A nuisance, not a loss. |
 | Someone with table write access can pause enforcement | The same people can already release everything. 31 days at most per pause, recorded, and shown by `status` and `doctor`. |
+| Someone with table write access can have the enforcer start an opted-in resource, if a limit is `release: period-end` | Bounded by validation, the live-state check and the role's tag conditions, and notified. Leave limits `manual` where that matters. |
 | The ledger says what is currently stopped | Inherent to being able to restore it. Treat it as internal. |
 | Publishing to the topic can force a reconcile | The reconcile reads real spend, so it can only act when acting is correct. Denial-of-wallet bounded by Lambda's free tier and cheaper to achieve other ways. |
 | Instance-store and in-memory state is lost on stop | Inherent to stopping. Named in the README's Limitations. |
@@ -350,8 +362,12 @@ Please report these (see [`SECURITY.md`](../SECURITY.md)):
 - **Any mutating AWS call that does not go through `core/actuator.py`**, or
   any way to make the actuator invoke a method that is not in
   `actions.yml`.
-- **Any way to make Clamper clamp in `dry-run` mode.** (Release is a
-  deliberate human command and ignores `mode`; it has its own `--dry-run`.)
+- **Any way to make Clamper clamp in `dry-run` mode**, or put something back
+  by itself in it. (`clamper release` is a deliberate human command and ignores
+  `mode`; it has its own `--dry-run`.)
+- **Any way to make the enforcer release a clamp** whose limits are not all
+  `release: period-end`, before the period is over, or while a limit is over
+  or unread.
 - **Any way to clamp a resource carrying `clamper:protect`**, or one outside
   the configured scope and selection.
 - **Any way to make Clamper clamp its own stack's resources.**
