@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from roundtrip import a_target, discover_one, handler, round_trip
-from support import REGION
+from support import REGION, an_image
 
 from clamper.core.ledger import STATUS_CLAMPED, STATUS_PENDING, STATUS_RELEASED, Entry
 
@@ -23,7 +23,7 @@ def make_group(
     desired: int = 4,
     tags: dict[str, str] | None = None,
 ) -> str:
-    image = ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+    image = an_image(ec2)
     autoscaling.create_launch_configuration(
         LaunchConfigurationName=f"{name}-lc",
         ImageId=image,
@@ -117,7 +117,7 @@ def test_an_unknown_instance_type_means_no_group_price(
     """A partial sum would understate the saving, and the figure's whole job
     is to put the expensive group first — an understated one does the
     opposite."""
-    image = moto_ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+    image = an_image(moto_ec2)
     moto_autoscaling.create_launch_configuration(
         LaunchConfigurationName="odd-lc", ImageId=image, InstanceType="m7i.48xlarge"
     )

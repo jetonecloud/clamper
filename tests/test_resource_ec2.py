@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from roundtrip import discover_one, handler, round_trip
-from support import REGION
+from support import REGION, an_image
 
 from clamper.core.ledger import STATUS_CLAMPED, STATUS_PENDING, STATUS_RELEASED, Entry, Target
 from clamper.core.resources.base import ASG_TAG
@@ -16,7 +16,7 @@ ACTION = "ec2-instance"
 def launch(
     client: Any, *, tags: dict[str, str] | None = None, instance_type: str = "m5.large"
 ) -> str:
-    image = client.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+    image = an_image(client)
     spec: dict[str, Any] = {
         "ImageId": image,
         "MinCount": 1,
@@ -107,7 +107,7 @@ def test_every_unclampable_candidate_carries_a_reason(clients_moto: Any, moto_ec
 def test_discovery_paginates(clients_moto: Any, moto_ec2: Any) -> None:
     """An account that silently reported the first page would clamp a subset
     and report it as everything."""
-    image = moto_ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+    image = an_image(moto_ec2)
     moto_ec2.run_instances(ImageId=image, MinCount=12, MaxCount=12, InstanceType="t3.micro")
     found = handler(ACTION).discover(clients_moto, REGION)
     assert len([item for item in found if item.clampable]) >= 12

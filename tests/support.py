@@ -23,6 +23,21 @@ STACK = "clamper"
 TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCOUNT}:clamper-notifications"
 
 
+_IMAGES: list[str] = []
+
+
+def an_image(ec2: Any) -> str:
+    """Any AMI id moto knows, looked up once per test session.
+
+    moto answers `DescribeImages` with its whole catalogue, which takes about
+    a second to serialise. The catalogue is a fixed file that a reset loads
+    again, so the first id stays good for every test after it.
+    """
+    if not _IMAGES:
+        _IMAGES.append(ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"])
+    return _IMAGES[0]
+
+
 def spend_reader(amount: float | None) -> Callable[..., Any]:
     """A stand-in for `budgets.read_spend` with a fixed actual spend."""
     from clamper.core.budgets import Spend
