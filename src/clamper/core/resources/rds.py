@@ -1,13 +1,15 @@
-"""RDS: DB instances and Aurora clusters. Stop, and start the ones Clamper stopped.
+"""RDS: DB instances, and the clusters of the engines on the RDS cluster API.
 
-Two actions in one module because they share a client, a tag shape and the
+Aurora and DocumentDB clusters, stopped, and started again if Clamper
+stopped them. One module because they share a client, a tag shape and the
 one fact about RDS that shapes everything else:
 
 > "If you don't manually start your DB instance after it is stopped for seven
 > consecutive days, RDS automatically starts your DB instance for you."
 
-So a clamp on RDS has a seven-day shelf life. Both rows in `actions.yml`
-carry `restart_after_days: 7`, and the reconcile run reads `live_state` for
+DocumentDB documents the same seven days for its clusters. So a clamp here
+has a seven-day shelf life. Every row in `actions.yml` for this module
+carries `restart_after_days: 7`, and the reconcile run reads `live_state` for
 every entry still `clamped`, re-stops anything AWS started, and **says so in
 the notification**. A database silently coming back up a week into a cost
 incident is exactly the kind of thing a person needs told rather than
@@ -265,3 +267,19 @@ class AuroraClusterHandler(ClusterHandler):
         mode = str(cluster.get("EngineMode") or "provisioned")
         members = len(cluster.get("DBClusterMembers") or [])
         return f"{engine}, {mode}, {members} member(s), {status}"
+
+
+@register
+class DocumentDbClusterHandler(ClusterHandler):
+    """Amazon DocumentDB clusters, which live in the RDS cluster API.
+
+    `DescribeDBClusters` returns them with engine `docdb`, and AWS stops and
+    starts them with the same calls as Aurora, restarting a stopped one
+    after seven days in the same way. No price, for Aurora's reason: the
+    cost is the members', which the cluster names but does not size.
+    """
+
+    action_id = "documentdb-cluster"
+
+    def claims(self, engine: str) -> bool:
+        return engine == "docdb"

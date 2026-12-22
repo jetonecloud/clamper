@@ -114,6 +114,22 @@
       }
     },
     {
+      "Sid": "DocumentdbClusterTagged",
+      "Effect": "Allow",
+      "Action": [
+        "rds:StartDBCluster",
+        "rds:StopDBCluster"
+      ],
+      "Resource": [
+        "arn:aws:rds:*:123456789012:cluster:*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/clamper:managed": "true"
+        }
+      }
+    },
+    {
       "Sid": "LambdaFunctionTagged",
       "Effect": "Allow",
       "Action": [

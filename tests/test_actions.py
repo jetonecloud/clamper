@@ -75,6 +75,7 @@ def test_the_shipped_registry_loads() -> None:
         "ecs-service",
         "rds-instance",
         "aurora-cluster",
+        "documentdb-cluster",
         "lambda-function",
         "sagemaker-notebook",
         "redshift-cluster",
@@ -141,6 +142,7 @@ def test_actions_that_aws_undoes_itself_are_marked() -> None:
     registry = load_registry()
     assert registry.get("rds-instance").restart_after_days == 7
     assert registry.get("aurora-cluster").restart_after_days == 7
+    assert registry.get("documentdb-cluster").restart_after_days == 7
     assert not registry.get("ec2-instance").restarts_itself
 
 
@@ -419,6 +421,7 @@ def test_an_identifier_pattern_that_does_not_compile_is_refused() -> None:
         ("ecs-service", "prod/api", "prod/api/../other"),
         ("rds-instance", "orders-db", "arn:aws:rds:us-east-1:999999999999:db:orders"),
         ("aurora-cluster", "reports", "-reports"),
+        ("documentdb-cluster", "catalogue", "catalogue/../x"),
         ("lambda-function", "retry-loop", "arn:aws:lambda:us-east-1:999999999999:function:x"),
         ("sagemaker-notebook", "research", "research--"),
         ("redshift-cluster", "warehouse-1", "Warehouse--1"),

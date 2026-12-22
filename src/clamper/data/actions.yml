@@ -266,6 +266,43 @@ actions:
         A cluster that is part of a global database cannot be stopped. Reported
         as not clamped with the reason AWS gives.
 
+  - id: documentdb-cluster
+    title: DocumentDB cluster
+    client: rds
+    identifier: DBClusterIdentifier
+    identifier_pattern: '^[A-Za-z][A-Za-z0-9-]{0,62}$'
+    arn_pattern: "arn:aws:rds:*:{account}:cluster:*"
+    tag_condition: "aws:ResourceTag/"
+    reversible: true
+    restart_after_days: 7
+    discover:
+      - rds:DescribeDBClusters
+      - rds:ListTagsForResource
+    records:
+      - status
+    # DocumentDB is built on the RDS cluster API: its clusters come back from
+    # DescribeDBClusters with engine `docdb`, and its IAM actions are rds:*.
+    # The same two calls as aurora-cluster, so the allowlist does not grow.
+    clamp:
+      method: stop_db_cluster
+      iam: rds:StopDBCluster
+      params: [DBClusterIdentifier]
+    release:
+      method: start_db_cluster
+      iam: rds:StartDBCluster
+      params: [DBClusterIdentifier]
+    notes:
+      - >-
+        AWS restarts a stopped DocumentDB cluster after 7 consecutive days.
+        The reconcile run re-stops it.
+      - >-
+        Storage and backup storage keep billing. The stop takes the member
+        instances' compute to zero, which is most of a DocumentDB bill.
+      - >-
+        Elastic clusters use a different API and are not found by this
+        action. A secondary cluster in a global cluster cannot be stopped;
+        AWS refuses, and the refusal is reported as not clamped.
+
   - id: lambda-function
     title: Lambda function
     client: lambda
