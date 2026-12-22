@@ -120,6 +120,49 @@ def test_an_aurora_member_points_at_the_cluster(clients_moto: Any) -> None:
     assert "aurora-cluster" in (candidate.reason or "")
 
 
+@pytest.mark.parametrize(
+    ("engine", "kind", "action"),
+    [
+        ("docdb", "DocumentDB", "documentdb-cluster"),
+        ("neptune", "Neptune", "neptune-cluster"),
+    ],
+)
+def test_a_member_points_at_its_own_engines_cluster_action(
+    engine: str, kind: str, action: str
+) -> None:
+    """DescribeDBInstances returns DocumentDB and Neptune members too. Telling
+    somebody to tag one for aurora-cluster would send them the wrong way."""
+    candidate = handler(ACTION)._candidate(  # type: ignore[attr-defined]
+        {
+            "DBInstanceIdentifier": "graph-1",
+            "DBInstanceClass": "db.r5.large",
+            "Engine": engine,
+            "DBInstanceStatus": "available",
+            "DBClusterIdentifier": "graph",
+        },
+        REGION,
+    )
+    assert candidate.clampable is False
+    assert f"{kind} cluster graph" in (candidate.reason or "")
+    assert action in (candidate.reason or "")
+    assert "aurora-cluster" not in (candidate.reason or "")
+
+
+def test_a_multi_az_db_cluster_member_says_no_action_stops_it() -> None:
+    candidate = handler(ACTION)._candidate(  # type: ignore[attr-defined]
+        {
+            "DBInstanceIdentifier": "orders-1",
+            "DBInstanceClass": "db.r6gd.large",
+            "Engine": "postgres",
+            "DBInstanceStatus": "available",
+            "DBClusterIdentifier": "orders",
+        },
+        REGION,
+    )
+    assert candidate.clampable is False
+    assert "no action stops" in (candidate.reason or "")
+
+
 def test_an_already_stopped_instance_is_reported(clients_moto: Any, moto_rds: Any) -> None:
     make_instance(moto_rds)
     moto_rds.stop_db_instance(DBInstanceIdentifier="orders-db")

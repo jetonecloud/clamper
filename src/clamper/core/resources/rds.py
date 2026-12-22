@@ -20,8 +20,10 @@ reason rather than attempting:
 
 - an instance that has a read replica, or is one;
 - an RDS for SQL Server instance in a Multi-AZ deployment;
-- an instance that belongs to an Aurora cluster — the cluster is the thing to
-  stop, and stopping a member directly is refused by AWS anyway;
+- an instance that belongs to a cluster (Aurora, DocumentDB, Neptune or a
+  Multi-AZ DB cluster) — the cluster is the thing to stop, and stopping a
+  member directly is refused by AWS anyway. The reason names the action
+  that stops that cluster, if one does;
 - an Aurora Serverless v1 cluster, which pauses itself and cannot be stopped.
 
 A cluster in a global database cannot be stopped either. There is no cheap
@@ -56,6 +58,22 @@ ALREADY_STOPPED = frozenset({"stopped", "stopping"})
 #: Not-found error codes. A resource that is gone is reported, never treated
 #: as released.
 NOT_FOUND = frozenset({"DBInstanceNotFound", "DBInstanceNotFoundFault", "DBClusterNotFoundFault"})
+
+
+def _cluster_action(engine: str) -> tuple[str, str | None]:
+    """How a member instance's cluster is named, and the action that stops it.
+
+    An instance of every engine on the cluster API comes back from
+    `DescribeDBInstances`, and each points at a different action. `None` for
+    a cluster no action stops, such as a Multi-AZ DB cluster.
+    """
+    if engine.startswith("aurora"):
+        return "Aurora", "aurora-cluster"
+    if engine == "docdb":
+        return "DocumentDB", "documentdb-cluster"
+    if engine == "neptune":
+        return "Neptune", "neptune-cluster"
+    return f"{engine} DB", None
 
 
 def _not_found(exc: ClientError) -> bool:
@@ -100,9 +118,15 @@ class RdsInstanceHandler(Handler):
             )
 
         if cluster := instance.get("DBClusterIdentifier"):
+            kind, action = _cluster_action(engine)
+            if action is None:
+                return refuse(
+                    f"member of the {kind} cluster {cluster}; AWS stops the cluster, "
+                    f"not its members, and no action stops a {kind} cluster."
+                )
             return refuse(
-                f"member of the Aurora cluster {cluster}. Clamp the cluster instead - "
-                f"tag it clamper:managed and the aurora-cluster action stops it."
+                f"member of the {kind} cluster {cluster}. Clamp the cluster instead - "
+                f"tag it clamper:managed and the {action} action stops it."
             )
         if instance.get("ReadReplicaSourceDBInstanceIdentifier"):
             return refuse("is a read replica; AWS refuses to stop one")
