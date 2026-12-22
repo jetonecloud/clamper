@@ -64,6 +64,10 @@ Other install options are in [`docs/installation.md`](docs/installation.md).
 
 Release restores what was recorded. See [`docs/actions.md`](docs/actions.md).
 
+A limit can be daily, monthly, quarterly or annual. A daily limit beside a
+monthly one catches a runaway on the day it starts, not at the end of the
+month. See [`docs/configuration.md`](docs/configuration.md#period).
+
 It does not have to stop everything at once. A limit can have stages, for
 example notebooks at 85%, anything tagged `env=dev` at 95%, and the rest at
 100%. See [`docs/configuration.md`](docs/configuration.md#stages).
