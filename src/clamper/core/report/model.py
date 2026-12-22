@@ -116,6 +116,16 @@ class LimitLine:
     #: The highest stage or clamp threshold reached, `None` below them all.
     threshold_percent: float | None = None
     stages: tuple[StageLine, ...] = ()
+    #: `daily`, `monthly`, `quarterly` or `annually`: what `amount_usd` is per.
+    period: str = "monthly"
+
+    @property
+    def scope_label(self) -> str:
+        """The scope, with the period when it is not the usual month, so
+        "$120 of $150" is never read as a month's spend when it is a day's."""
+        if self.period == "monthly":
+            return self.scope
+        return f"{self.scope}, {self.period}"
 
     @classmethod
     def from_decision(cls, decision: Decision) -> LimitLine:
@@ -135,6 +145,7 @@ class LimitLine:
             clamp_percent=limit.clamp_percent,
             mismatch=decision.spend.mismatch,
             threshold_percent=threshold,
+            period=limit.period,
             stages=tuple(
                 StageLine(
                     at_percent=stage.at_percent,

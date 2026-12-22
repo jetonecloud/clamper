@@ -3,7 +3,7 @@
 `--format json` on `plan`, `status`, `clamp`, `release`, `simulate` and
 `demo` writes one JSON object. This is its contract.
 
-Schema version: `1.2`. Additive changes — a new key, a new status — bump the
+Schema version: `1.3`. Additive changes — a new key, a new status — bump the
 minor version. Anything that removes or renames a key, or changes a type,
 bumps the major. Consumers should check `schema_version` and refuse a major
 they do not know.
@@ -16,7 +16,7 @@ different questions.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"1.2"` |
+| `schema_version` | string | `"1.3"` |
 | `tool` | string | Always `"clamper"` |
 | `tool_version` | string | The Clamper version that wrote it |
 | `kind` | string | `plan`, `run`, `status` or `release` |
@@ -70,8 +70,10 @@ limit, on `basis`), `basis` (`actual` or `forecasted`), `reason`,
 `warn_percent`, `clamp_percent`, `mismatch` (a sentence if the deployed
 budget's amount disagrees with `clamper.yml`, else null),
 `threshold_percent` (the highest stage or clamp threshold reached, null below
-them all), and `stages`, a list of `at_percent`, `covers` (what it stops, as a
-label) and `reached` (bool).
+them all), `stages`, a list of `at_percent`, `covers` (what it stops, as a
+label) and `reached` (bool), and `period` (`daily`, `monthly`, `quarterly`
+or `annually`: what `amount_usd` and the spend figures are per; added in
+1.3).
 
 `stage` means a partial clamp: the spend has reached a stage and not
 `clamp_percent`. Added in schema 1.1, with the last two keys.

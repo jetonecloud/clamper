@@ -14,7 +14,7 @@ from typing import Any
 from clamper import __version__
 from clamper.core.report import model
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 
 
 def to_dict(report: model.Report) -> dict[str, Any]:

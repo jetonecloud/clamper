@@ -69,7 +69,7 @@ def body(report: model.Report) -> str:
     # 1 and 2: what crossed, and which limit.
     for limit in report.limits:
         out.append(
-            f"Limit {limit.id} ({limit.scope}): {limit.level.upper()} - {clean(limit.reason)}"
+            f"Limit {limit.id} ({limit.scope_label}): {limit.level.upper()} - {clean(limit.reason)}"
         )
     if report.dry_run:
         out.append("")

@@ -48,7 +48,7 @@ def render(report: model.Report) -> str:
         for limit in report.limits:
             spent = money(limit.actual_usd)
             out.append(
-                f"  {limit.id:<20} {ascii_only(limit.scope):<24} {spent:>12} of "
+                f"  {limit.id:<20} {ascii_only(limit.scope_label):<24} {spent:>12} of "
                 f"{money(limit.amount_usd):<12} {percent(limit.percent):>5}  {limit.level.upper()}"
             )
             if limit.forecast_usd is not None:

@@ -168,6 +168,22 @@ def test_limit_lines_carry_the_decision() -> None:
     assert LIMIT.id == limit["id"]
 
 
+def test_a_limit_line_says_its_period() -> None:
+    (limit,) = json_out.to_dict(report())["limits"]
+    assert limit["period"] == "monthly"
+
+
+def test_a_monthly_limit_reads_as_before_and_others_name_their_period() -> None:
+    """Existing reports do not change; a daily figure is never mistaken for
+    a month's."""
+    assert LIMIT.scope_label == LIMIT.scope
+    daily = replace(LIMIT, period="daily")
+    assert daily.scope_label == f"{LIMIT.scope}, daily"
+    rendered = terminal.render(report(limits=(daily,)))
+    assert f"{LIMIT.scope}, daily" in rendered
+    assert f"{LIMIT.scope}, daily" in markdown.render(report(limits=(daily,)))
+
+
 # --- stages -------------------------------------------------------------
 
 AT_STAGE = replace(

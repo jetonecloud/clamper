@@ -50,7 +50,7 @@ def render(report: model.Report) -> str:
         out += ["", "| Limit | Scope | Spend | Limit | % | Level |", "|---|---|---:|---:|---:|---|"]
         for limit in report.limits:
             out.append(
-                f"| {cell(limit.id)} | {cell(limit.scope)} | {money(limit.actual_usd)} | "
+                f"| {cell(limit.id)} | {cell(limit.scope_label)} | {money(limit.actual_usd)} | "
                 f"{money(limit.amount_usd)} | {percent(limit.percent)} | **{limit.level}** |"
             )
 
