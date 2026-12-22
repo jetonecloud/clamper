@@ -569,10 +569,11 @@ def clamp_command(
 ) -> None:
     """Run the enforcer's reconcile now, from here, as you.
 
-    The same code the Lambda runs: settle anything pending, re-stop what AWS
-    restarted, read every budget, and clamp if a limit is breached. It acts
-    only on a real breach, and only in `mode: enforce`; in dry-run it records
-    what it would have done. --yes overrides the cap and nothing else.
+    The same code the Lambda runs: settle anything pending, read every budget,
+    put back what a `release: period-end` limit stopped in a period that is
+    over, re-stop what AWS restarted, and clamp if a limit is breached. It
+    clamps only on a real breach, and changes something only in `mode: enforce`;
+    in dry-run it records what it would have done. --yes overrides the cap and nothing else.
     """
     loaded = _load_config(config)
     chosen = _formats(formats)

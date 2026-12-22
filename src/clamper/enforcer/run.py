@@ -13,11 +13,12 @@ The run, in order:
 1. **Settle pending entries** left by an earlier run that died between
    record and settle, from each resource's live state. Until this happens
    they are reported as outcome unknown, never as done.
-2. **Re-stop** anything Clamper stopped that AWS started again by itself —
-   RDS and Aurora after seven days — and say so.
-   Not while enforcement is paused.
-3. **Decide** every limit from `DescribeBudget`. Not from the SNS message,
+2. **Decide** every limit from `DescribeBudget`. Not from the SNS message,
    which is a doorbell and is never parsed.
+3. **Put back** what a limit with `release: period-end` stopped in a period
+   that is over, if no limit is over now. Everything else Clamper stopped
+   and AWS started again by itself, RDS and Aurora after seven days, is
+   **re-stopped**, and the report says so. Not while enforcement is paused.
 4. If any limit is breached, or has reached a stage: **discover, select, and
    clamp** each target the thresholds reached so far cover,
    recording before acting and settling from what the actuator reports.
@@ -42,6 +43,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from clamper.core import period_end
 from clamper.core.actions import Action, Registry, load_registry
 from clamper.core.actuator import Actuator, Call, Result, clamp_call
 from clamper.core.budgets import Spend
@@ -58,6 +60,7 @@ from clamper.core.ledger import (
 )
 from clamper.core.pause import state_at
 from clamper.core.report import lines, model
+from clamper.core.report.text import plural
 from clamper.core.resources import Candidate, handler_for
 from clamper.core.targets import DROP_PROTECTED, Selection, SelfIdentity, select
 
@@ -112,10 +115,11 @@ def reconcile(
     if pause.error:
         errors.append(pause.error)
 
-    # 1 and 2: the ledger's own housekeeping. Never in dry-run, which acts
-    # on nothing; and a dry-run ledger has no clamped entries to re-stop.
+    # 1: settle. Never in dry-run, which acts on nothing.
     settled = 0
     restopped = 0
+    news = False
+    notes: list[str] = []
     if not actuator.dry_run:
         settled_lines, settle_errors = _settle_pending(ledger, live_state, registry)
         settled = len(settled_lines)
@@ -123,19 +127,48 @@ def reconcile(
         not_acted.extend(line for line in settled_lines if line.needs_attention)
         acted.extend(line for line in settled_lines if not line.needs_attention)
 
+    # 2: decide.
+    decisions = [decide(read_spend(limit)) for limit in config.limits]
+    breached = tuple(item.limit for item in decisions if item.breached)
+    errors.extend(f"limit {item.limit.id}: {item.reason}" for item in decisions if item.unknown)
+
+    # 3: put back what a period's end releases, and re-stop the rest. Not in
+    # dry-run either, whose ledger has no clamped entries of its own.
+    if not actuator.dry_run:
+        ready = period_end.due(ledger, config, moment)
+        held = period_end.held_by(decisions) if ready else None
+        if held:
+            notes.append(
+                f"{plural(len(ready), 'resource')} stopped in a budget period that is over, "
+                f"and not put back yet: {held}. The next run looks again."
+            )
+        elif ready:
+            back = period_end.put_back(
+                ready,
+                live_state=live_state,
+                ledger=ledger,
+                actuator=actuator,
+                registry=registry,
+            )
+            acted.extend(back.done)
+            not_acted.extend(back.not_done)
+            news = back.news
+
         # A pause means nothing is stopped, and a re-stop is a stop. The
         # entry stays active, so the first run after the pause does it.
         if pause.active is None:
-            restop_lines, restop_errors = _restop(ledger, actuator, live_state, registry)
+            restop_lines, restop_errors = _restop(
+                ledger,
+                actuator,
+                live_state,
+                registry,
+                # What was just put back, or tried: not to be stopped again.
+                skip=frozenset() if held else frozenset(item.target.key for item in ready),
+            )
             restopped = sum(1 for line in restop_lines if line.status == model.RESTOPPED)
             errors.extend(restop_errors)
             acted.extend(line for line in restop_lines if line.status == model.RESTOPPED)
             not_acted.extend(line for line in restop_lines if line.status != model.RESTOPPED)
-
-    # 3: decide.
-    decisions = [decide(read_spend(limit)) for limit in config.limits]
-    breached = tuple(item.limit for item in decisions if item.breached)
-    errors.extend(f"limit {item.limit.id}: {item.reason}" for item in decisions if item.unknown)
 
     clamp_id: str | None = None
     overridden = 0
@@ -227,12 +260,12 @@ def reconcile(
         over_cap=bool(selection and selection.over_cap),
         clamp_id=clamp_id,
         errors=tuple(errors),
-        notes=_notes(already_reported, actuator.dry_run, overridden, config),
+        notes=(*notes, *_notes(already_reported, actuator.dry_run, overridden, config)),
         pause=pause.active,
     )
     return Outcome(
         report=report,
-        notify=_worth_telling(report, trigger, clamp_id, settled, restopped, decisions),
+        notify=_worth_telling(report, trigger, clamp_id, settled, restopped, news),
     )
 
 
@@ -393,7 +426,7 @@ def _settle_pending(
     return out, errors
 
 
-# --- 2. re-stopping what AWS restarted ----------------------------------
+# --- 3. re-stopping what AWS restarted ----------------------------------
 
 
 def _restop(
@@ -401,6 +434,7 @@ def _restop(
     actuator: Actuator,
     live_state: Callable[[Entry], Mapping[str, Any] | None],
     registry: Registry,
+    skip: frozenset[str],
 ) -> tuple[list[model.Line], list[str]]:
     """Re-apply a clamp AWS undid by itself, and say so.
 
@@ -418,7 +452,7 @@ def _restop(
             continue
         # Not one somebody has tried to release: if it is running now, that is
         # what they wanted, whatever AWS answered at the time.
-        if not action.restarts_itself or not entry.clamped:
+        if not action.restarts_itself or not entry.clamped or entry.target.key in skip:
             continue
         try:
             live = live_state(entry)
@@ -492,17 +526,18 @@ def _worth_telling(
     clamp_id: str | None,
     settled: int,
     restopped: int,
-    decisions: list[Decision],
+    news: bool,
 ) -> bool:
     """Whether this run's report goes out as a notification.
 
     Anything Clamper did, or was stopped from doing by the cap, always goes
-    out. A warning goes out only when Budgets itself rang — it rings once
-    per threshold per period — so a scheduled run four times a day does not
-    repeat it. Errors go out on an alert or when a limit is breached, which
-    is when a hole in enforcement matters.
+    out, and so does putting something back when its period ended. A warning
+    goes out only when Budgets itself rang — it rings once per threshold per
+    period — so a scheduled run four times a day does not repeat it. Errors
+    go out on an alert or when a limit is breached, which is when a hole in
+    enforcement matters.
     """
-    if clamp_id or report.over_cap or settled or restopped:
+    if clamp_id or report.over_cap or settled or restopped or news:
         return True
     if trigger == TRIGGER_ALERT and (report.warned or report.breached or report.errors):
         return True

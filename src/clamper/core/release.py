@@ -185,7 +185,7 @@ def _release_one(
             if actuator.dry_run
             else ledger.mark_released(
                 entry,
-                _synthetic(
+                closing_result(
                     entry,
                     code=CODE_GONE,
                     message="the resource no longer exists; nothing to restore",
@@ -262,10 +262,10 @@ def _release_one(
     )
 
 
-def _synthetic(entry: Entry, *, code: str, message: str) -> Result:
+def closing_result(entry: Entry, *, code: str, message: str) -> Result:
     """A failed `Result` for an outcome Clamper determined without a call.
 
-    Used to close an entry whose resource is gone. There is deliberately no
+    Used to close an entry whose resource is gone, or already back. There is deliberately no
     way to build a successful one: a synthetic success would be a release
     nobody performed.
     """
@@ -362,6 +362,13 @@ _LINE_STATUS = {
 }
 
 
+def outcome_line(item: ReleaseOutcome) -> model.Line:
+    detail = item.detail
+    if item.forced and item.outcome == OUTCOME_WOULD_RELEASE:
+        detail += " (over a conflict, because of --force)"
+    return replace(lines.from_entry(item.entry, status=_LINE_STATUS[item.outcome]), detail=detail)
+
+
 def release_report(
     outcomes: Iterable[ReleaseOutcome],
     *,
@@ -380,11 +387,7 @@ def release_report(
     acted: list[model.Line] = []
     not_acted: list[model.Line] = []
     for item in items:
-        detail = item.detail
-        if item.forced and item.outcome == OUTCOME_WOULD_RELEASE:
-            detail += " (over a conflict, because of --force)"
-        line = lines.from_entry(item.entry, status=_LINE_STATUS[item.outcome])
-        line = replace(line, detail=detail)
+        line = outcome_line(item)
         if item.outcome in {OUTCOME_RELEASED, OUTCOME_WOULD_RELEASE}:
             acted.append(line)
         else:

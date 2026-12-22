@@ -120,6 +120,7 @@ def handler(event: Any, context: Any) -> dict[str, Any]:
         "exit_code": report.exit_code,
         "limits_breached": len(report.breached),
         "stopped": report.stopped_count,
+        "put_back": report.count("released"),
         "would_stop": report.count("would-clamp"),
         "not_stopped": len(report.not_acted),
         "needs_attention": len(report.attention),

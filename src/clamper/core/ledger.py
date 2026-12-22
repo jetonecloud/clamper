@@ -92,10 +92,12 @@ STATUSES = (
 #: would leave it with no way back through Clamper.
 ACTIVE_STATUSES = (STATUS_CLAMPED, STATUS_RELEASE_FAILED)
 
-#: The error code of a `release-failed` entry with nothing left to restore,
-#: because the resource was deleted. Such an entry is closed, not retried.
+#: Error codes of a `release-failed` entry with nothing left to restore: the
+#: resource was deleted, or was already back to how it was before the clamp.
+#: Such an entry is closed, not retried.
 CODE_GONE = "ResourceGone"
-CLOSED_CODES = frozenset({CODE_GONE})
+CODE_ALREADY_BACK = "AlreadyRestored"
+CLOSED_CODES = frozenset({CODE_GONE, CODE_ALREADY_BACK})
 
 #: Statuses where Clamper does not know whether the resource is stopped.
 #: Reported separately from both success and failure, and they make the exit
@@ -343,6 +345,8 @@ class LedgerStore(Protocol):
 
     def mark_released(self, entry: Entry, result: Result) -> Entry: ...
 
+    def note_problem(self, entry: Entry, code: str, message: str) -> Entry: ...
+
     def entries_for(self, clamp_id: str) -> tuple[Entry, ...]: ...
 
     def clamp(self, clamp_id: str) -> Clamp | None: ...
@@ -510,6 +514,16 @@ class Ledger:
         )
         self._put(released.to_item())
         return released
+
+    def note_problem(self, entry: Entry, code: str, message: str) -> Entry:
+        """Write down why the enforcer could not put this back, and leave it
+        as it is: still clamped, still releasable by a person.
+
+        The note is how the next run knows somebody was already told.
+        """
+        noted = _replace(entry, error_code=code, error_message=message, updated_at=_now())
+        self._put(noted.to_item())
+        return noted
 
     def record_pause(self, pause: Pause) -> Pause:
         """Append a pause or a resume. Nothing is overwritten: the newest
@@ -746,6 +760,11 @@ class MemoryLedger:
     def history(self, limit: int = 50) -> tuple[Clamp, ...]:
         ordered = sorted(self._clamps.values(), key=lambda clamp: clamp.created_at, reverse=True)
         return tuple(ordered[:limit])
+
+    def note_problem(self, entry: Entry, code: str, message: str) -> Entry:
+        noted = _replace(entry, error_code=code, error_message=message, updated_at=_now())
+        self._entries[(entry.clamp_id, entry.target.key)] = noted
+        return noted
 
     def record_pause(self, pause: Pause) -> Pause:
         self._pauses.append(pause)
