@@ -359,7 +359,9 @@ def _budget(config: Config, limit: Limit) -> dict[str, Any]:
     budget: dict[str, Any] = {
         "BudgetName": limit.budget_name(config.stack_name),
         "BudgetType": "COST",
-        "TimeUnit": "MONTHLY",
+        # Calendar-aligned in UTC, as Budgets defines it: the amount is per
+        # day, month, quarter or year, and the spend resets when one ends.
+        "TimeUnit": limit.time_unit,
         "BudgetLimit": {"Amount": _amount(limit.amount_usd), "Unit": "USD"},
     }
     if limit.scope.cost_filter:

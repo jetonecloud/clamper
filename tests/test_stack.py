@@ -94,6 +94,26 @@ def test_one_budget_per_limit_with_both_thresholds() -> None:
     assert thresholds == [("ACTUAL", 80.0), ("ACTUAL", 100.0)]
 
 
+def test_a_budget_is_monthly_by_default() -> None:
+    for budget in resources_of_type(parsed_main(), "AWS::Budgets::Budget").values():
+        assert budget["Properties"]["Budget"]["TimeUnit"] == "MONTHLY"
+
+
+@pytest.mark.parametrize(
+    ("period", "unit"),
+    [("daily", "DAILY"), ("quarterly", "QUARTERLY"), ("annually", "ANNUALLY")],
+)
+def test_a_budget_takes_its_limits_period(period: str, unit: str) -> None:
+    text = (
+        "version: 1\nlimits:\n"
+        f"  - id: burn-rate\n    amount_usd: 150\n    period: {period}\n"
+        "  - id: whole-account\n    amount_usd: 3000\n"
+    )
+    budgets = resources_of_type(parsed_main(config(text)), "AWS::Budgets::Budget")
+    assert budgets["BudgetBurnRate"]["Properties"]["Budget"]["TimeUnit"] == unit
+    assert budgets["BudgetWholeAccount"]["Properties"]["Budget"]["TimeUnit"] == "MONTHLY"
+
+
 def test_a_tag_scoped_limit_filters_its_budget() -> None:
     budget = parsed_main()["Resources"]["BudgetMlTeam"]["Properties"]
     assert budget["Budget"]["CostFilters"] == {"TagKeyValue": ["user:team$ml"]}
