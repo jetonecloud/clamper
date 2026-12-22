@@ -14,6 +14,7 @@ account: "123456789012"
 
 spend:
   whole-account: {actual: 1240.55, forecast: 1810.00, budget: 1000}
+  burn-rate: {actual: 64.10, forecast: null, budget: 120}
   team-ml: {actual: 410.20, forecast: null, budget: 500}
 
 # Calls the fake account refuses, by target id, with the error AWS would

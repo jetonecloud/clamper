@@ -15,6 +15,10 @@ limits:
     stages:
       - at_percent: 90
         types: [sagemaker-notebook, redshift-cluster]
+  - id: burn-rate
+    amount_usd: 120
+    period: daily
+    warn_percent: 75
   - id: team-ml
     amount_usd: 500
     scope:
