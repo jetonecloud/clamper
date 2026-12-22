@@ -29,11 +29,11 @@ trusts.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from clamper.core.actions import PHASE_RELEASE, Action
+from clamper.core.actions import PHASE_RELEASE, Action, Registry
 from clamper.core.cost import Price
 from clamper.core.ledger import Entry, Target
 from clamper.core.session import Clients
@@ -298,6 +298,22 @@ def handler_for(action: Action) -> Handler:
             f"looks exactly like an account with nothing to clamp."
         ) from None
     return cls(action)
+
+
+def live_state_reader(
+    clients: Clients, registry: Registry
+) -> Callable[[Entry], Mapping[str, Any] | None]:
+    """Read a ledger entry's resource as it is now, by the entry's action.
+
+    A callable so a reconcile or a release can be handed the answer instead
+    of a client: the demo has no resources to read, and neither function
+    needs to know that.
+    """
+
+    def read(entry: Entry) -> Mapping[str, Any] | None:
+        return handler_for(registry.get(entry.target.action_id)).live_state(clients, entry)
+
+    return read
 
 
 def handlers_for(actions: Iterable[Action]) -> list[Handler]:

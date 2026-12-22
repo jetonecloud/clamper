@@ -37,7 +37,7 @@ Importable inside a Lambda.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -52,7 +52,6 @@ from clamper.core.ledger import CODE_GONE, Entry, LedgerStore
 from clamper.core.pause import Pause
 from clamper.core.report import lines, model
 from clamper.core.resources import handler_for
-from clamper.core.session import Clients
 
 OUTCOME_RELEASED = "released"
 OUTCOME_WOULD_RELEASE = "would-release"
@@ -95,7 +94,7 @@ class ReleaseOutcome:
 def release(
     entries: Iterable[Entry],
     *,
-    clients: Clients,
+    live_state: Callable[[Entry], Mapping[str, Any] | None],
     ledger: LedgerStore,
     actuator: Actuator,
     force: bool = False,
@@ -111,7 +110,7 @@ def release(
     return tuple(
         _release_one(
             entry,
-            clients=clients,
+            live_state=live_state,
             ledger=ledger,
             actuator=actuator,
             force=force,
@@ -124,7 +123,7 @@ def release(
 def _release_one(
     entry: Entry,
     *,
-    clients: Clients,
+    live_state: Callable[[Entry], Mapping[str, Any] | None],
     ledger: LedgerStore,
     actuator: Actuator,
     force: bool,
@@ -170,7 +169,7 @@ def _release_one(
 
     # 3 and 4. Exists, and unchanged since the clamp.
     try:
-        live = handler.live_state(clients, entry)
+        live = live_state(entry)
     except (ClientError, BotoCoreError) as exc:
         return ReleaseOutcome(
             entry=entry,

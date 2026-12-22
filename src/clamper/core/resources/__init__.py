@@ -25,6 +25,7 @@ from clamper.core.resources.base import (
     Unsupported,
     handler_for,
     handlers_for,
+    live_state_reader,
     registered_ids,
 )
 
@@ -34,5 +35,6 @@ __all__ = [
     "Unsupported",
     "handler_for",
     "handlers_for",
+    "live_state_reader",
     "registered_ids",
 ]

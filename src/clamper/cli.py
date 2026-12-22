@@ -56,7 +56,7 @@ from clamper.core.policy import render as render_policy
 from clamper.core.release import release, release_report, stays_released
 from clamper.core.report import EXTENSIONS, FORMATS, history, model, render
 from clamper.core.report.text import ascii_only
-from clamper.core.resources import handler_for
+from clamper.core.resources import live_state_reader
 from clamper.core.session import Clients, Identity
 from clamper.core.status import build_status
 from clamper.core.targets import SelfIdentity
@@ -464,7 +464,7 @@ def release_command(
 
     outcomes = release(
         entries,
-        clients=aws.clients,
+        live_state=live_state_reader(aws.clients, load_registry()),
         ledger=store,
         actuator=Actuator(aws.clients, dry_run=dry_run),
         force=force,
@@ -588,9 +588,7 @@ def clamp_command(
             identity=_self_identity(aws, loaded),
             read_spend=_spend_reader(aws, loaded),
             find=lambda actions: discover(clients, actions, regions),
-            live_state=lambda entry: handler_for(registry.get(entry.target.action_id)).live_state(
-                clients, entry
-            ),
+            live_state=live_state_reader(clients, registry),
             actor=aws.actor,
             trigger=TRIGGER_MANUAL,
             account=aws.identity.account,
@@ -677,9 +675,7 @@ def simulate(
         identity=_self_identity(aws, loaded),
         read_spend=spend,
         find=lambda actions: discover(clients, actions, regions),
-        live_state=lambda entry: handler_for(registry.get(entry.target.action_id)).live_state(
-            clients, entry
-        ),
+        live_state=live_state_reader(clients, registry),
         actor=f"simulate:{aws.identity.arn}",
         trigger=TRIGGER_MANUAL,
         account=aws.identity.account,

@@ -14,6 +14,7 @@ from roundtrip import discover_one, handler
 from support import REGION
 from test_resource_ec2 import launch
 
+from clamper.core.actions import load_registry
 from clamper.core.actuator import Actuator, Call
 from clamper.core.ledger import (
     STATUS_CLAMPED,
@@ -35,8 +36,13 @@ from clamper.core.release import (
     OUTCOME_WOULD_RELEASE,
     release,
 )
+from clamper.core.resources import live_state_reader
 
 ACTION = "ec2-instance"
+
+
+def live(clients: Any) -> Any:
+    return live_state_reader(clients, load_registry())
 
 
 def clamp_one(clients: Any, ec2: Any) -> tuple[MemoryLedger, Entry]:
@@ -83,7 +89,10 @@ def test_a_clamped_instance_is_started_again(clients_moto: Any, moto_ec2: Any) -
     assert state_of(moto_ec2, entry.target.target_id) == "stopped"
 
     (outcome,) = release(
-        [entry], clients=clients_moto, ledger=ledger, actuator=Actuator(clients_moto, dry_run=False)
+        [entry],
+        live_state=live(clients_moto),
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=False),
     )
 
     assert outcome.outcome == OUTCOME_RELEASED
@@ -102,7 +111,10 @@ def test_a_hand_made_change_is_a_conflict_and_is_left_alone(
     moto_ec2.start_instances(InstanceIds=[entry.target.target_id])
 
     (outcome,) = release(
-        [entry], clients=clients_moto, ledger=ledger, actuator=Actuator(clients_moto, dry_run=False)
+        [entry],
+        live_state=live(clients_moto),
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=False),
     )
 
     assert outcome.outcome == OUTCOME_CONFLICT
@@ -120,7 +132,7 @@ def test_force_restores_over_a_conflict_and_says_so(clients_moto: Any, moto_ec2:
     # Stopped again by hand: the state matches, so no conflict.
     (plain,) = release(
         [entry],
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=MemoryLedger(),
         actuator=Actuator(clients_moto, dry_run=True),
     )
@@ -129,7 +141,7 @@ def test_force_restores_over_a_conflict_and_says_so(clients_moto: Any, moto_ec2:
     moto_ec2.start_instances(InstanceIds=[entry.target.target_id])
     (outcome,) = release(
         [entry],
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=ledger,
         actuator=Actuator(clients_moto, dry_run=False),
         force=True,
@@ -148,7 +160,10 @@ def test_a_resource_that_is_gone_is_never_reported_released(
     moto_ec2.terminate_instances(InstanceIds=[entry.target.target_id])
 
     (outcome,) = release(
-        [entry], clients=clients_moto, ledger=ledger, actuator=Actuator(clients_moto, dry_run=False)
+        [entry],
+        live_state=live(clients_moto),
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=False),
     )
     assert outcome.outcome == OUTCOME_GONE
     assert outcome.needs_attention
@@ -163,7 +178,7 @@ def test_a_release_aws_refused_can_be_tried_again(clients_moto: Any, moto_ec2: A
     ledger, entry = clamp_one(clients_moto, moto_ec2)
     (refused,) = release(
         [entry],
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=ledger,
         actuator=_Refuses(),  # type: ignore[arg-type]
     )
@@ -172,7 +187,7 @@ def test_a_release_aws_refused_can_be_tried_again(clients_moto: Any, moto_ec2: A
 
     (again,) = release(
         ledger.active(),
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=ledger,
         actuator=Actuator(clients_moto, dry_run=False),
     )
@@ -205,7 +220,10 @@ def test_only_a_clamped_entry_is_released(clients_moto: Any, moto_ec2: Any) -> N
     ledger, entry = clamp_one(clients_moto, moto_ec2)
     dry = Entry(**{**entry.__dict__, "status": STATUS_DRY_RUN})
     (outcome,) = release(
-        [dry], clients=clients_moto, ledger=ledger, actuator=Actuator(clients_moto, dry_run=False)
+        [dry],
+        live_state=live(clients_moto),
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=False),
     )
     assert outcome.outcome == OUTCOME_NOT_ACTIVE
     assert state_of(moto_ec2, entry.target.target_id) == "stopped"
@@ -222,8 +240,8 @@ def test_only_a_clamped_entry_is_released(clients_moto: Any, moto_ec2: Any) -> N
 )
 def test_a_tampered_entry_never_reaches_aws(field: str, value: str) -> None:
     """The ledger is untrusted input. A shape the action does not declare is
-    reported as unrestorable before any call is built — so no client is
-    needed, and passing None proves none was used."""
+    reported as unrestorable before any call is built — so the
+    resource is not even read."""
     target = {
         "action_id": ACTION,
         "target_id": "i-0123456789abcdef0",
@@ -244,7 +262,7 @@ def test_a_tampered_entry_never_reaches_aws(field: str, value: str) -> None:
     )
     (outcome,) = release(
         [entry],
-        clients=None,
+        live_state=_no_read,
         ledger=MemoryLedger(),
         actuator=_NoCalls(),  # type: ignore[arg-type]
     )
@@ -275,7 +293,7 @@ def test_an_inconsistent_recorded_size_is_unrestorable(
     )
     (outcome,) = release(
         [entry],
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=MemoryLedger(),
         actuator=Actuator(clients_moto, dry_run=False),
     )
@@ -286,7 +304,10 @@ def test_an_inconsistent_recorded_size_is_unrestorable(
 def test_a_dry_run_release_writes_nothing(clients_moto: Any, moto_ec2: Any) -> None:
     ledger, entry = clamp_one(clients_moto, moto_ec2)
     (outcome,) = release(
-        [entry], clients=clients_moto, ledger=ledger, actuator=Actuator(clients_moto, dry_run=True)
+        [entry],
+        live_state=live(clients_moto),
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=True),
     )
     assert outcome.outcome == OUTCOME_WOULD_RELEASE
     assert [item.status for item in ledger.active()] == [STATUS_CLAMPED]
@@ -298,7 +319,7 @@ def test_one_bad_entry_does_not_stop_the_others(clients_moto: Any, moto_ec2: Any
     bad = Entry(**{**good.__dict__, "status": STATUS_DRY_RUN})
     outcomes = release(
         [bad, good],
-        clients=clients_moto,
+        live_state=live(clients_moto),
         ledger=ledger,
         actuator=Actuator(clients_moto, dry_run=False),
     )
@@ -306,6 +327,10 @@ def test_one_bad_entry_does_not_stop_the_others(clients_moto: Any, moto_ec2: Any
 
 
 # --- doubles ------------------------------------------------------------
+
+
+def _no_read(entry: Any) -> Any:
+    raise AssertionError(f"nothing should have been read for {entry}")
 
 
 class _NoCalls:

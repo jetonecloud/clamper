@@ -34,7 +34,7 @@ from clamper.core.actuator import Actuator
 from clamper.core.budgets import read_spend
 from clamper.core.discover import discover
 from clamper.core.ledger import Ledger, table_name_from_env
-from clamper.core.resources import handler_for
+from clamper.core.resources import live_state_reader
 from clamper.core.session import Clients, build_session
 from clamper.core.targets import SelfIdentity
 from clamper.enforcer import notify
@@ -97,9 +97,7 @@ def handler(event: Any, context: Any) -> dict[str, Any]:
         identity=SelfIdentity.from_env(),
         read_spend=lambda limit: read_spend(clients, account, limit, config.stack_name),
         find=lambda actions: discover(clients, actions, regions),
-        live_state=lambda entry: handler_for(registry.get(entry.target.action_id)).live_state(
-            clients, entry
-        ),
+        live_state=live_state_reader(clients, registry),
         actor=f"enforcer:{trigger}",
         trigger=trigger,
         account=account,
