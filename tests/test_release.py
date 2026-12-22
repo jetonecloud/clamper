@@ -289,3 +289,44 @@ class _NoCalls:
 
     def invoke(self, call: Any) -> Any:
         raise AssertionError(f"no call should have been built, got {call}")
+
+
+# --- a daily breach ends by itself --------------------------------------
+
+
+def _over(limit_text: str, spent: float) -> Any:
+    from clamper.core.budgets import Spend
+    from clamper.core.config import loads
+    from clamper.core.decide import decide
+
+    (limit,) = loads("version: 1\nlimits:\n" + limit_text).limits
+    return decide(Spend(limit=limit, budget_name="b", actual=spent))
+
+
+def test_a_daily_breach_says_when_it_resets_and_pauses_only_until_then() -> None:
+    from datetime import UTC, datetime
+
+    from clamper.core.release import stays_released
+
+    decision = _over("  - id: burn\n    amount_usd: 50\n    period: daily\n", 80.0)
+    sentence = stays_released([decision], None, now=datetime(2026, 12, 22, 18, 20, tzinfo=UTC))
+    assert sentence is not None
+    assert "STILL OVER: burn" in sentence
+    assert "resets at 00:00 UTC, in about 6h" in sentence
+    assert "`clamper pause --for 6h`" in sentence
+
+
+def test_a_monthly_breach_keeps_the_day_long_pause() -> None:
+    from datetime import UTC, datetime
+
+    from clamper.core.release import stays_released
+
+    daily = _over("  - id: burn\n    amount_usd: 50\n    period: daily\n", 80.0)
+    monthly = _over("  - id: whole-account\n    amount_usd: 50\n", 80.0)
+    sentence = stays_released(
+        [daily, monthly], None, now=datetime(2026, 12, 22, 18, 20, tzinfo=UTC)
+    )
+    assert sentence is not None
+    assert "STILL OVER: burn, whole-account" in sentence
+    assert "`clamper pause --for 24h`" in sentence
+    assert "resets" not in sentence

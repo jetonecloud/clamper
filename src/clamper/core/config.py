@@ -29,7 +29,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -285,6 +285,16 @@ class Limit:
         if self.period == PERIOD_QUARTERLY:
             return start.replace(month=(start.month - 1) // 3 * 3 + 1, day=1)
         return start.replace(month=1, day=1)
+
+    def period_end(self, moment: datetime) -> datetime:
+        """When the budget period containing `moment` ends and the spend
+        Budgets counts goes back to zero."""
+        start = self.period_start(moment)
+        if self.period == PERIOD_DAILY:
+            return start + timedelta(days=1)
+        months = {PERIOD_MONTHLY: 1, PERIOD_QUARTERLY: 3}.get(self.period, 12)
+        month = start.month - 1 + months
+        return start.replace(year=start.year + month // 12, month=month % 12 + 1)
 
     @property
     def period_phrase(self) -> str:

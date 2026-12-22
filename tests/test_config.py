@@ -686,3 +686,23 @@ def test_a_period_starts_on_its_calendar_boundary_in_utc(period: str, start: str
     if period == "daily":
         expected = expected.replace(day=15)
     assert limit.period_start(moment) == expected
+
+
+@pytest.mark.parametrize(
+    ("period", "end"),
+    [
+        ("daily", "2026-12-23T00:00:00+00:00"),
+        ("monthly", "2027-01-01T00:00:00+00:00"),
+        ("quarterly", "2027-01-01T00:00:00+00:00"),
+        ("annually", "2027-01-01T00:00:00+00:00"),
+    ],
+)
+def test_a_period_ends_where_the_next_begins(period: str, end: str) -> None:
+    from datetime import datetime
+
+    limit = loads(MINIMAL + f"    period: {period}\n").limits[0]
+    moment = datetime.fromisoformat("2026-12-22T18:20:00+00:00")
+    assert limit.period_end(moment) == datetime.fromisoformat(end)
+    august = datetime.fromisoformat("2026-08-14T12:00:00+00:00")
+    assert limit.period_end(august) > august
+    assert limit.period_start(limit.period_end(august)) == limit.period_end(august)

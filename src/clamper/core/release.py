@@ -38,13 +38,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 from clamper.core.actions import Registry, UnknownAction, load_registry
 from clamper.core.actuator import Actuator, Call, Result
-from clamper.core.config import MODE_DRY_RUN, MODE_ENFORCE, REGION
+from clamper.core.config import MODE_DRY_RUN, MODE_ENFORCE, PERIOD_DAILY, REGION
 from clamper.core.decide import Decision
 from clamper.core.ledger import Entry, LedgerStore
 from clamper.core.pause import Pause
@@ -297,13 +298,21 @@ def _describe(exc: Exception) -> str:
     return str(exc)
 
 
-def stays_released(decisions: Iterable[Decision], pause: Pause | None) -> str | None:
+def stays_released(
+    decisions: Iterable[Decision], pause: Pause | None, *, now: datetime | None = None
+) -> str | None:
     """Whether the next run will undo this release, in a sentence.
 
     `None` when there is nothing to say: every limit is known to be under its
     thresholds. A release does not change the spend, so over a limit the
     next run finds the same breach and stops the same resources.
+
+    A daily limit is the exception that ends by itself: its spend goes back
+    to zero at midnight UTC. When every breached limit is daily, the
+    sentence says when, and the pause it suggests lasts until then rather
+    than a day that would run well into tomorrow's enforcement.
     """
+    moment = now or datetime.now(UTC)
     if pause is not None:
         return (
             f"Enforcement is paused until {pause.until}. If a limit is still breached then, "
@@ -311,6 +320,16 @@ def stays_released(decisions: Iterable[Decision], pause: Pause | None) -> str | 
         )
     decided = tuple(decisions)
     breached = [item.limit.id for item in decided if item.breached]
+    over = [item.limit for item in decided if item.breached]
+    if over and all(limit.period == PERIOD_DAILY for limit in over):
+        reset = max(limit.period_end(moment) for limit in over)
+        hours = max(1, -(-int((reset - moment).total_seconds()) // 3600))
+        return (
+            f"STILL OVER: {', '.join(breached)}, until the daily budget resets at "
+            f"{reset:%H:%M} UTC, in about {hours}h. The enforcer's next run before then will "
+            f"stop what it covers again. To keep it running until the reset: "
+            f"`clamper pause --for {hours}h`."
+        )
     if breached:
         return (
             f"STILL OVER: {', '.join(breached)}. The enforcer's next run will stop what it "
