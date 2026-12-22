@@ -23,9 +23,14 @@ WIDTH = 100
 ACTED_TITLES = {
     model.KIND_PLAN: "WILL CLAMP if a limit is breached",
     model.KIND_RUN: "CLAMPED",
-    model.KIND_RELEASE: "RELEASED",
     model.KIND_STATUS: "CURRENTLY CLAMPED",
 }
+
+
+def put_back_title(report: model.Report) -> str:
+    if report.kind == model.KIND_RELEASE:
+        return "RELEASED"
+    return "PUT BACK - the budget period ended"
 
 
 def render(report: model.Report) -> str:
@@ -70,11 +75,13 @@ def render(report: model.Report) -> str:
     acted_title = ACTED_TITLES.get(report.kind, "ACTED")
     if report.kind == model.KIND_RUN and report.dry_run:
         acted_title = "WOULD CLAMP (dry-run)"
-    out += _section(acted_title, report.acted, total=True)
+    out += _section(acted_title, report.stops, total=True)
+    out += _section(put_back_title(report), report.put_back)
     if report.active:
         out += _section("CURRENTLY CLAMPED", report.active, total=True, clamp_ids=True)
 
-    out += _section("NOT CLAMPED - still costing money", report.not_acted)
+    out += _section("NOT PUT BACK", report.not_put_back)
+    out += _section("NOT CLAMPED - still costing money", report.not_stopped)
     if report.over_cap:
         out += [
             "",
@@ -149,7 +156,17 @@ def _verdict(report: model.Report) -> str:
             reasons.append(f"{plural(len(report.attention), 'resource')} not done")
         if report.errors or report.unknown_limits:
             reasons.append("something could not be checked")
-        return f"Exit 2: {', and '.join(reasons)}. Read NOT CLAMPED and COULD NOT CHECK above."
+        sections = [
+            title
+            for title, shown in (
+                ("NOT PUT BACK", report.not_put_back),
+                ("NOT CLAMPED", report.not_stopped),
+                ("COULD NOT CHECK", report.errors),
+            )
+            if shown
+        ]
+        read = f" Read {' and '.join(sections)} above." if sections else ""
+        return f"Exit 2: {', and '.join(reasons)}.{read}"
     if code == model.EXIT_BREACH:
         if report.over_cap:
             return "Exit 1: over the cap; nothing was clamped."
@@ -160,4 +177,6 @@ def _verdict(report: model.Report) -> str:
         if all(limit.level == LEVEL_STAGE for limit in report.breached):
             return "Exit 1: a limit has reached a stage."
         return "Exit 1: a limit is breached."
+    if report.count(model.RELEASED):
+        return "Exit 0: everything here was put back."
     return "Exit 0: nothing to do."

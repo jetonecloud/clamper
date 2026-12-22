@@ -265,3 +265,42 @@ def test_the_subject_says_a_paused_breach_is_not_enforced() -> None:
         report(acted=(), not_acted=(line(model.PAUSED),), clamp_id=None, pause=pause)
     )
     assert "NOT enforced: paused until 2026-11-14T15:30:00+00:00" in subject
+
+
+# --- put back when a period ends ----------------------------------------
+
+
+def ended(*not_acted: model.Line) -> model.Report:
+    return report(
+        limits=(replace(LIMIT, level="ok"),),
+        acted=(line(model.RELEASED, detail="its budget period ended; restored state=running"),),
+        not_acted=not_acted,
+        clamp_id=None,
+    )
+
+
+def test_what_was_put_back_is_never_shown_as_clamped() -> None:
+    back = ended()
+    assert (back.stopped_count, back.exit_code) == (0, model.EXIT_OK)
+    text = terminal.render(back)
+    assert "PUT BACK - the budget period ended (1)" in text
+    assert "CLAMPED (" not in text
+    assert "everything here was put back" in text
+    assert "### Clamped" not in markdown.render(back)
+    email = notification.body(back)
+    assert "PUT BACK (1)" in email and "STOPPED (" not in email
+    assert "put back 1 resource: the budget period ended" in notification.subject(back)
+
+
+def test_what_could_not_be_put_back_is_not_called_still_costing_money() -> None:
+    """It is stopped. The reader has the opposite problem."""
+    mixed = ended(line(model.CONFLICT, "i-0fedcba9876543210", "changed since the clamp"))
+    text = terminal.render(mixed)
+    assert "NOT PUT BACK (1)" in text and "NOT CLAMPED" not in text
+    assert "Not put back (1)" in markdown.render(mixed)
+    assert "NOT PUT BACK (1)" in notification.body(mixed)
+    assert "NOT STOPPED" not in notification.body(mixed)
+    assert "1 NOT put back" in notification.subject(mixed)
+
+    alone = replace(mixed, acted=())
+    assert "could NOT put back 1 resource" in notification.subject(alone)

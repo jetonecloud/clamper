@@ -60,6 +60,12 @@ STOPPED = frozenset({CLAMPED, RESTOPPED})
 #: codes, as in Crosswind.
 NEEDS_ATTENTION = frozenset({FAILED, PENDING, CONFLICT, GONE, UNRESTORABLE, RELEASE_FAILED, ERROR})
 
+#: Statuses only a release produces, by a person or at the end of a budget
+#: period. A run can hold both kinds, and "not clamped, still costing money"
+#: is the opposite of what these mean.
+PUT_BACK = frozenset({RELEASED, WOULD_RELEASE})
+NOT_PUT_BACK = frozenset({CONFLICT, GONE, UNRESTORABLE, RELEASE_FAILED, ERROR})
+
 EXIT_OK = 0
 EXIT_BREACH = 1
 EXIT_ATTENTION = 2
@@ -220,6 +226,27 @@ class Report:
     @property
     def stopped_count(self) -> int:
         return sum(1 for line in self.acted if line.status in STOPPED)
+
+    @property
+    def stops(self) -> tuple[Line, ...]:
+        """What was stopped, or would be: `acted` without what was put back."""
+        return tuple(line for line in self.acted if line.status not in PUT_BACK)
+
+    @property
+    def put_back(self) -> tuple[Line, ...]:
+        return tuple(line for line in self.acted if line.status in PUT_BACK)
+
+    @property
+    def not_stopped(self) -> tuple[Line, ...]:
+        if self.kind == KIND_RELEASE:
+            return ()
+        return tuple(line for line in self.not_acted if line.status not in NOT_PUT_BACK)
+
+    @property
+    def not_put_back(self) -> tuple[Line, ...]:
+        if self.kind == KIND_RELEASE:
+            return self.not_acted
+        return tuple(line for line in self.not_acted if line.status in NOT_PUT_BACK)
 
     @property
     def held_count(self) -> int:

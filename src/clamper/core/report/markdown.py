@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from clamper import __version__
 from clamper.core.report import model
-from clamper.core.report.terminal import ACTED_TITLES
+from clamper.core.report.terminal import ACTED_TITLES, put_back_title
 from clamper.core.report.text import clean, hourly, money, percent, plural
 
 _ESCAPES = str.maketrans(
@@ -66,9 +66,11 @@ def render(report: model.Report) -> str:
     title = ACTED_TITLES.get(report.kind, "Acted")
     if report.kind == model.KIND_RUN and report.dry_run:
         title = "Would clamp (dry-run)"
-    out += _table(title, report.acted)
+    out += _table(title, report.stops)
+    out += _table(put_back_title(report).capitalize(), report.put_back)
     out += _table("Currently clamped", report.active)
-    out += _table("Not clamped (still costing money)", report.not_acted)
+    out += _table("Not put back", report.not_put_back)
+    out += _table("Not clamped (still costing money)", report.not_stopped)
     if report.over_cap:
         out += [
             "",

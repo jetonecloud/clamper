@@ -2,7 +2,7 @@
 
 1. What crossed — the spend and the threshold.
 2. Which limit.
-3. What was clamped.
+3. What was clamped, or put back because its budget period ended.
 4. What was **not**, and why.
 5. The exact `clamper release` command to undo it.
 
@@ -38,8 +38,16 @@ def subject(report: model.Report) -> str:
         body = f"{_crossed(report)}, {plural(report.held_count, 'target')} held: above the cap"
     elif report.stopped_count:
         body = f"stopped {plural(report.stopped_count, 'resource')}"
-        if report.attention:
-            body += f", {len(report.attention)} NOT stopped"
+        if missed := [line for line in report.not_stopped if line.needs_attention]:
+            body += f", {len(missed)} NOT stopped"
+        if report.put_back:
+            body += f", put back {len(report.put_back)}"
+    elif report.put_back:
+        body = f"put back {plural(len(report.put_back), 'resource')}: the budget period ended"
+        if report.not_put_back:
+            body += f", {len(report.not_put_back)} NOT put back"
+    elif report.not_put_back:
+        body = f"could NOT put back {plural(len(report.not_put_back), 'resource')}"
     elif report.count(model.WOULD_CLAMP):
         body = f"dry-run: would stop {plural(report.count(model.WOULD_CLAMP), 'resource')}"
     elif report.attention or report.errors:
@@ -85,10 +93,17 @@ def body(report: model.Report) -> str:
         out += ["", f"WOULD STOP in enforce mode ({len(would)}):"]
         out += _section(would)
 
-    # 4: not clamped, and why.
-    if report.not_acted:
-        out += ["", f"NOT STOPPED ({len(report.not_acted)}) - still costing money:"]
-        out += _section(report.not_acted)
+    if report.put_back:
+        out += ["", f"PUT BACK ({len(report.put_back)}), as the ledger recorded it:"]
+        out += _section(report.put_back)
+
+    # 4: not done, and why.
+    if report.not_put_back:
+        out += ["", f"NOT PUT BACK ({len(report.not_put_back)}):"]
+        out += _section(report.not_put_back)
+    if report.not_stopped:
+        out += ["", f"NOT STOPPED ({len(report.not_stopped)}) - still costing money:"]
+        out += _section(report.not_stopped)
     if report.over_cap:
         out += [
             "",
