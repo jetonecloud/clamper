@@ -6,7 +6,7 @@ explains it, and if the two ever disagree the YAML is right and this page is
 a bug.
 
 Each action is a pair of calls, a clamp and its inverse. Fifteen boto3 calls
-in all, pinned by a test, and every one goes through the single write path in
+in all, pinned by a test (DocumentDB and Neptune use Aurora's two), and every one goes through the single write path in
 `core/actuator.py`. The enforcer's IAM policy is generated from the same rows,
 so the permissions Clamper asks for and the things it can do are one list.
 
@@ -17,6 +17,8 @@ so the permissions Clamper asks for and the things it can do are one list.
 | `ecs-service` | `ecs:UpdateService`, desired count to 0 | the same call, with the recorded count | `desired_count` |
 | `rds-instance` | `rds:StopDBInstance` | `rds:StartDBInstance` | `status` |
 | `aurora-cluster` | `rds:StopDBCluster` | `rds:StartDBCluster` | `status` |
+| `documentdb-cluster` | `rds:StopDBCluster` | `rds:StartDBCluster` | `status` |
+| `neptune-cluster` | `rds:StopDBCluster` | `rds:StartDBCluster` | `status` |
 | `lambda-function` | `lambda:PutFunctionConcurrency`, reserved concurrency 0 | the recorded value, or `lambda:DeleteFunctionConcurrency` if there was none | `reserved_concurrent_executions` |
 | `sagemaker-notebook` | `sagemaker:StopNotebookInstance` | `sagemaker:StartNotebookInstance` | `status` |
 | `redshift-cluster` | `redshift:PauseCluster` | `redshift:ResumeCluster` | `status` |
@@ -82,6 +84,31 @@ directly would look like it worked, and it would not.
 - **Not clamped, with the reason:** an instance that has a read replica or
   is one, an RDS for SQL Server instance in a Multi-AZ deployment, and a
   cluster in a global database. AWS refuses all three.
+- An instance that belongs to a cluster is not clamped on its own. The
+  reason names the action that stops its cluster.
+
+### DocumentDB and Neptune clusters
+
+Both engines are built on the RDS cluster API. Their clusters come back from
+`DescribeDBClusters` with engine `docdb` or `neptune`, and AWS stops and
+starts them with `rds:StopDBCluster` and `rds:StartDBCluster`, the same
+calls as Aurora. Each has its own action id, so you can enable one without
+the others, and each cluster is offered by exactly one action.
+
+- **AWS restarts a stopped cluster after seven consecutive days**, as it
+  does for RDS. The scheduled reconcile stops it again and says so.
+- Storage and backup storage keep billing. The saving is the member
+  instances' compute, serverless Neptune capacity included.
+- Starting a cluster takes minutes, and its endpoints refuse connections
+  until it is available.
+- **No price.** A cluster names its members but does not size them, so the
+  plan says "price unknown", as it does for Aurora.
+- **Not clamped, with the reason:** a cross-Region secondary, a cluster
+  already stopped, and one in any status other than `available`. A
+  secondary in a global cluster is refused by AWS and reported as failed
+  with AWS's message.
+- **Not found:** DocumentDB elastic clusters and Neptune Analytics graphs.
+  They use different APIs, and no action covers them.
 
 ### Lambda functions
 

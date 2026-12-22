@@ -239,6 +239,13 @@ And the cost reality, which keeps `clamper plan`'s arithmetic honest:
 > you will continue to be charged for the public IPv4 address. However,
 > you're not charged for DB instance hours."
 
+DocumentDB and Neptune are built on the same cluster API and document the
+same seven days for a stopped cluster, so their actions carry the same
+`restart_after_days` and get the same re-stop. One `DescribeDBClusters`
+call returns every engine's clusters together; each cluster action claims
+its own engines by name and ignores the rest, so a cluster is never offered
+twice.
+
 `clamper plan` therefore quotes the **instance-hour** saving for RDS and says
 in the same line that storage keeps billing. The same applies to EC2 and its
 EBS volumes.
@@ -343,7 +350,7 @@ one. What support exists, and how it was established:
 | Action | Condition key | How confirmed |
 |---|---|---|
 | `ec2:StopInstances`, `ec2:StartInstances` | `aws:ResourceTag/` | Documented and widely used |
-| `rds:StopDBInstance`, `rds:StartDBInstance`, `rds:StopDBCluster`, `rds:StartDBCluster` | `aws:ResourceTag/` | RDS tag-based access control |
+| `rds:StopDBInstance`, `rds:StartDBInstance`, `rds:StopDBCluster`, `rds:StartDBCluster` | `aws:ResourceTag/` | RDS tag-based access control. DocumentDB and Neptune clusters are `rds` cluster resources and use the same actions |
 | `ecs:UpdateService` | `aws:ResourceTag/` | ECS tag-based authorisation |
 | `autoscaling:UpdateAutoScalingGroup` | `autoscaling:ResourceTag/` | Auto Scaling uses its **own** key, not `aws:ResourceTag` |
 | `lambda:PutFunctionConcurrency`, `lambda:DeleteFunctionConcurrency` | `aws:ResourceTag/` | Lambda ABAC on the `function` resource |
@@ -504,8 +511,8 @@ Four consequences of putting this in a data file:
 
 ### The actions
 
-The first seven shipped in v0.1.0; Redshift clusters and EKS node groups
-came after, and met the same bar: a clamp whose inverse puts back exactly
+The first seven shipped in v0.1.0; Redshift clusters, EKS node groups, and
+DocumentDB and Neptune clusters came after, and met the same bar: a clamp whose inverse puts back exactly
 what was recorded.
 
 | Target | Clamp | Release |
@@ -515,6 +522,8 @@ what was recorded.
 | ECS services | `desiredCount` → 0 | restore recorded count |
 | RDS instances | `StopDBInstance` | `StartDBInstance` |
 | Aurora clusters | `StopDBCluster` | `StartDBCluster` |
+| DocumentDB clusters | `StopDBCluster` | `StartDBCluster` |
+| Neptune clusters | `StopDBCluster` | `StartDBCluster` |
 | Lambda functions | reserved concurrency → 0 | restore recorded value, or delete the setting if there was none |
 | SageMaker notebook instances | `StopNotebookInstance` | `StartNotebookInstance` |
 | Redshift clusters | `PauseCluster` | `ResumeCluster` |
