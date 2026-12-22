@@ -147,18 +147,23 @@ class RdsInstanceHandler(Handler):
         return {"DBInstanceIdentifier": entry.target.target_id}
 
 
-@register
-class AuroraClusterHandler(Handler):
-    """Aurora clusters: the cluster is the unit AWS stops.
+class ClusterHandler(Handler):
+    """A cluster in the RDS cluster API, stopped and started as a whole.
 
-    No price. A cluster's cost is the sum of its member instances, which
-    `DescribeDBClusters` names but does not size, and for Serverless v2 it is
-    a capacity range rather than a class. A figure built from a guess at
-    either would be a wrong number at the top of a plan, so the plan says
-    "price unknown" instead.
+    `DescribeDBClusters` returns every engine that uses the cluster API in one
+    list, Aurora and the engines built on it alike. Each subclass claims the
+    engines it is for with `claims`, and anything it does not claim is not
+    this action: not a candidate, and not "found and refused" either, since
+    another action, or none, is the right one to speak for it.
     """
 
-    action_id = "aurora-cluster"
+    def claims(self, engine: str) -> bool:
+        raise NotImplementedError
+
+    def refusal(self, cluster: Mapping[str, Any]) -> str | None:
+        """A reason this engine's cluster cannot be stopped, before the
+        checks every cluster shares. `None` if there is none."""
+        return None
 
     def discover(self, clients: Clients, region: str) -> list[Candidate]:
         found: list[Candidate] = []
@@ -174,17 +179,12 @@ class AuroraClusterHandler(Handler):
         if not identifier:
             return None
         engine = str(cluster.get("Engine") or "unknown")
-        if not engine.startswith("aurora"):
-            # Multi-AZ DB clusters for MySQL/PostgreSQL also come back from
-            # DescribeDBClusters. They are not Aurora and not in v1, and they
-            # are not "found and refused" either — just not this action.
+        if not self.claims(engine):
             return None
 
         tags = tag_map(cluster.get("TagList"))
         status = str(cluster.get("Status") or "unknown")
-        mode = str(cluster.get("EngineMode") or "provisioned")
-        members = len(cluster.get("DBClusterMembers") or [])
-        description = f"{engine}, {mode}, {members} member(s), {status}"
+        description = self.describe(cluster, engine, status)
 
         def refuse(reason: str) -> Candidate:
             return self.unclampable(
@@ -195,8 +195,8 @@ class AuroraClusterHandler(Handler):
                 reason=reason,
             )
 
-        if mode == "serverless":
-            return refuse("Aurora Serverless v1 pauses itself and AWS does not allow stopping it")
+        if reason := self.refusal(cluster):
+            return refuse(reason)
         if cluster.get("ReplicationSourceIdentifier"):
             return refuse("is a cross-Region read replica; AWS refuses to stop one")
         if status in ALREADY_STOPPED:
@@ -211,6 +211,10 @@ class AuroraClusterHandler(Handler):
             tags=tags,
             state={"status": status},
         )
+
+    def describe(self, cluster: Mapping[str, Any], engine: str, status: str) -> str:
+        members = len(cluster.get("DBClusterMembers") or [])
+        return f"{engine}, {members} member(s), {status}"
 
     def live_state(self, clients: Clients, entry: Entry) -> Mapping[str, Any] | None:
         client = clients.get("rds", region=entry.target.region)
@@ -232,3 +236,32 @@ class AuroraClusterHandler(Handler):
 
     def release_params(self, entry: Entry) -> dict[str, Any]:
         return {"DBClusterIdentifier": entry.target.target_id}
+
+
+@register
+class AuroraClusterHandler(ClusterHandler):
+    """Aurora clusters: the cluster is the unit AWS stops.
+
+    No price. A cluster's cost is the sum of its member instances, which
+    `DescribeDBClusters` names but does not size, and for Serverless v2 it is
+    a capacity range rather than a class. A figure built from a guess at
+    either would be a wrong number at the top of a plan, so the plan says
+    "price unknown" instead.
+    """
+
+    action_id = "aurora-cluster"
+
+    def claims(self, engine: str) -> bool:
+        # Multi-AZ DB clusters for MySQL/PostgreSQL also come back from
+        # DescribeDBClusters. They are not Aurora and have no action.
+        return engine.startswith("aurora")
+
+    def refusal(self, cluster: Mapping[str, Any]) -> str | None:
+        if str(cluster.get("EngineMode") or "provisioned") == "serverless":
+            return "Aurora Serverless v1 pauses itself and AWS does not allow stopping it"
+        return None
+
+    def describe(self, cluster: Mapping[str, Any], engine: str, status: str) -> str:
+        mode = str(cluster.get("EngineMode") or "provisioned")
+        members = len(cluster.get("DBClusterMembers") or [])
+        return f"{engine}, {mode}, {members} member(s), {status}"
