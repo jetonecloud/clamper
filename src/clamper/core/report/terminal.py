@@ -15,7 +15,7 @@ from __future__ import annotations
 from clamper import __version__
 from clamper.core.decide import LEVEL_STAGE
 from clamper.core.report import model
-from clamper.core.report.text import ascii_only, hourly, money, percent, plural
+from clamper.core.report.text import ascii_only, hourly, money, percent, plural, releases_by_itself
 
 WIDTH = 100
 
@@ -69,6 +69,8 @@ def render(report: model.Report) -> str:
                     f"      stage {stage.at_percent:g}%: {ascii_only(stage.covers)}"
                     + (" - reached" if stage.reached else "")
                 )
+            if limit.release == "period-end":
+                out.append("      releases what it stopped by itself when the period ends")
             if limit.mismatch:
                 out.append(f"      note: {ascii_only(limit.mismatch)}")
 
@@ -105,6 +107,8 @@ def render(report: model.Report) -> str:
 
     if report.release_command:
         out += ["", "To undo:", f"    {report.release_command}"]
+        if report.releases_at:
+            out.append(f"    or wait: {releases_by_itself(report.releases_at)}")
 
     if report.notes:
         out += ["", "NOTES"]

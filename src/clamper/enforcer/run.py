@@ -171,6 +171,7 @@ def reconcile(
             not_acted.extend(line for line in restop_lines if line.status != model.RESTOPPED)
 
     clamp_id: str | None = None
+    releases_at: datetime | None = None
     overridden = 0
     selection: Selection | None = None
     found: Discovery | None = None
@@ -232,6 +233,7 @@ def reconcile(
             else:
                 clamp_id = new_clamp_id(now=moment)
                 header = _header(clamp_id, moment, mode, actor, decisions, breached, config)
+                releases_at = period_end.releases_at(header, config)
                 ledger.open_clamp(header)
                 done, not_done = _clamp_all(clamp_id, selection, ledger, actuator, registry)
                 acted.extend(done)
@@ -259,6 +261,7 @@ def reconcile(
         cap=config.safety.max_actions_per_run,
         over_cap=bool(selection and selection.over_cap),
         clamp_id=clamp_id,
+        releases_at=releases_at.isoformat(timespec="seconds") if releases_at else None,
         errors=tuple(errors),
         notes=(*notes, *_notes(already_reported, actuator.dry_run, overridden, config)),
         pause=pause.active,

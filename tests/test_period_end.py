@@ -84,6 +84,7 @@ def clamped(clients_moto: Any, moto_ec2: Any) -> tuple[str, MemoryLedger]:
     ledger = MemoryLedger()
     outcome = run(clients_moto, {"burn": 150.0}, TODAY, ledger)
     assert outcome.report.stopped_count == 1
+    assert outcome.report.releases_at == "2026-12-22T00:00:00+00:00"
     return instance, ledger
 
 

@@ -127,6 +127,7 @@ TOP_LEVEL = {
     "summary",
     "clamp_id",
     "release_command",
+    "releases_at",
     "pause",
     "limits",
     "acted",
@@ -304,3 +305,18 @@ def test_what_could_not_be_put_back_is_not_called_still_costing_money() -> None:
 
     alone = replace(mixed, acted=())
     assert "could NOT put back 1 resource" in notification.subject(alone)
+
+
+def test_a_clamp_that_ends_by_itself_says_so_everywhere() -> None:
+    when = "2026-12-22T00:00:00+00:00"
+    automatic = report(limits=(replace(LIMIT, release="period-end"),), releases_at=when)
+    for text in (
+        terminal.render(automatic),
+        markdown.render(automatic),
+        notification.body(automatic),
+    ):
+        assert f"first run after {when}" in text
+    assert "by itself when the period ends" in terminal.render(automatic)
+    data = json_out.to_dict(automatic)
+    assert (data["releases_at"], data["limits"][0]["release"]) == (when, "period-end")
+    assert "first run after" not in notification.body(report())

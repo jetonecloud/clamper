@@ -14,7 +14,7 @@ from typing import Any
 from clamper import __version__
 from clamper.core.report import model
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 
 
 def to_dict(report: model.Report) -> dict[str, Any]:
@@ -47,6 +47,7 @@ def to_dict(report: model.Report) -> dict[str, Any]:
         },
         "clamp_id": report.clamp_id,
         "release_command": report.release_command,
+        "releases_at": report.releases_at,
         "pause": asdict(report.pause) if report.pause else None,
         "limits": [asdict(limit) for limit in report.limits],
         "acted": [asdict(line) for line in report.acted],

@@ -73,6 +73,26 @@ def test_an_unreadable_ledger_is_never_an_empty_one() -> None:
     assert report.exit_code == 2
 
 
+@pytest.mark.parametrize(
+    ("mode", "release", "said"),
+    [
+        ("enforce", "period-end", True),
+        ("enforce", "manual", False),
+        ("dry-run", "period-end", False),
+    ],
+)
+def test_a_clamp_that_ends_by_itself_says_when(mode: str, release: str, said: bool) -> None:
+    ledger = MemoryLedger()
+    record_clamp(ledger)
+    cfg = loads(
+        f"version: 1\nmode: {mode}\nlimits:\n"
+        f"  - {{id: whole-account, amount_usd: 100, release: {release}}}\n"
+    )
+    report = build_status(cfg, read_spend=spend(150.0), ledger=ledger)
+    found = [note for note in report.notes if "first run after 2026-12-01T00:00:00+00:00" in note]
+    assert bool(found) is said
+
+
 def test_status_through_the_cli(
     tmp_path: Path, cli_aws: Any, stack_ledger: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -124,6 +124,8 @@ class LimitLine:
     stages: tuple[StageLine, ...] = ()
     #: `daily`, `monthly`, `quarterly` or `annually`: what `amount_usd` is per.
     period: str = "monthly"
+    #: `manual` or `period-end`: who puts back what this limit stops.
+    release: str = "manual"
 
     @property
     def scope_label(self) -> str:
@@ -152,6 +154,7 @@ class LimitLine:
             mismatch=decision.spend.mismatch,
             threshold_percent=threshold,
             period=limit.period,
+            release=limit.release,
             stages=tuple(
                 StageLine(
                     at_percent=stage.at_percent,
@@ -195,6 +198,9 @@ class Report:
     cap: int = 0
     over_cap: bool = False
     clamp_id: str | None = None
+    #: When the enforcer may put this run's clamp back by itself, ISO 8601.
+    #: `None` if it never will, or if the run clamped nothing.
+    releases_at: str | None = None
     #: Things Clamper could not check at all. Each is a hole in the report.
     errors: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()

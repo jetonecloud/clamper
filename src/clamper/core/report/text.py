@@ -53,3 +53,9 @@ def percent(value: float | None) -> str:
 
 def plural(count: int, word: str, suffix: str = "s") -> str:
     return f"{count} {word}{'' if count == 1 else suffix}"
+
+
+def releases_by_itself(when: str) -> str:
+    """One wording for every report. "The first run", because the budget can
+    still read over just after a reset, and then the next run looks again."""
+    return f"the enforcer puts this back at its first run after {when} that finds every limit under"

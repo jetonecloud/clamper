@@ -10,7 +10,7 @@ from __future__ import annotations
 from clamper import __version__
 from clamper.core.report import model
 from clamper.core.report.terminal import ACTED_TITLES, put_back_title
-from clamper.core.report.text import clean, hourly, money, percent, plural
+from clamper.core.report.text import clean, hourly, money, percent, plural, releases_by_itself
 
 _ESCAPES = str.maketrans(
     {
@@ -86,6 +86,8 @@ def render(report: model.Report) -> str:
         out += [f"- {cell(error)}" for error in report.errors]
     if report.release_command:
         out += ["", "To undo:", "", "```sh", report.release_command, "```"]
+        if report.releases_at:
+            out += ["", f"Or wait: {releases_by_itself(report.releases_at)}."]
     if report.notes:
         out += [""] + [f"- {cell(note)}" for note in report.notes]
     out += ["", f"Exit code **{report.exit_code}**."]

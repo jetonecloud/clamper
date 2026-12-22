@@ -18,6 +18,7 @@ limits:
   - id: burn-rate
     amount_usd: 120
     period: daily
+    release: period-end
     warn_percent: 75
   - id: team-ml
     amount_usd: 500

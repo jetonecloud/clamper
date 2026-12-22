@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from clamper.core.decide import LEVEL_STAGE
 from clamper.core.report import model
-from clamper.core.report.text import clean, hourly, percent, plural
+from clamper.core.report.text import clean, hourly, percent, plural, releases_by_itself
 
 #: SNS's limit on a subject line.
 SUBJECT_LIMIT = 100
@@ -132,6 +132,8 @@ def body(report: model.Report) -> str:
             "While the limit is still over, the next run stops it all again. To prevent that,",
             "add `--pause-for 24h` to the command above.",
         ]
+        if report.releases_at:
+            out += ["", f"Or do nothing: {releases_by_itself(report.releases_at)}."]
     out += [
         "",
         f"Stack {report.stack_name}, {report.generated_at}, by {clean(report.actor) or 'clamper'}.",
