@@ -165,6 +165,17 @@ def test_an_unreadable_budget_fails_and_a_readable_one_passes() -> None:
     assert doctor.exit_code(checks[:1]) == 0
 
 
+def test_a_passing_budget_names_its_period() -> None:
+    cfg = loads("version: 1\nlimits:\n  - id: burn\n    amount_usd: 50\n    period: daily\n")
+
+    def read(limit: Limit) -> Spend:
+        return Spend(limit=limit, budget_name="b", actual=12.0, time_unit="DAILY")
+
+    (check,) = doctor.budget_checks(cfg, read)
+    assert check.status == doctor.PASS
+    assert check.detail.endswith("of $50.00 today")
+
+
 def test_doctor_reports_missing_credentials_instead_of_crashing(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -90,6 +90,14 @@ TIME_UNITS = {
     PERIOD_ANNUALLY: "ANNUALLY",
 }
 
+#: How a report names the current period: "$120 of $150 today".
+PERIOD_PHRASES = {
+    PERIOD_DAILY: "today",
+    PERIOD_MONTHLY: "this month",
+    PERIOD_QUARTERLY: "this quarter",
+    PERIOD_ANNUALLY: "this year",
+}
+
 #: How often the reconcile has to run when a limit is daily. A day's budget
 #: resets at midnight UTC, so a reconcile every 12 or 24 hours could land
 #: on the wrong side of that every time and check a day only once, or never
@@ -260,6 +268,11 @@ class Limit:
     def time_unit(self) -> str:
         """The Budgets `TimeUnit` for this limit's period."""
         return TIME_UNITS[self.period]
+
+    @property
+    def period_phrase(self) -> str:
+        """`today`, `this month`, `this quarter` or `this year`."""
+        return PERIOD_PHRASES[self.period]
 
     def budget_name(self, stack_name: str) -> str:
         """The budget AWS will hold for this limit.

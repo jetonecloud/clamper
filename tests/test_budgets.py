@@ -109,6 +109,34 @@ def test_a_hand_edited_budget_is_reported() -> None:
     assert "clamper deploy" in (spend.mismatch or "")
 
 
+def test_the_budgets_period_is_read() -> None:
+    spend = read_spend(stubbed(budget("1.00")), ACCOUNT, LIMIT, STACK)
+    assert spend.time_unit == "MONTHLY"
+    assert spend.known
+
+
+def test_a_budget_with_another_period_is_unknown_not_compared() -> None:
+    """clamper.yml made the limit daily and nobody redeployed. A month's
+    spend against a day's amount would clamp on the first of the month."""
+    daily = Limit(id="whole-account", amount_usd=50.0, period="daily")
+    spend = read_spend(stubbed(budget("400.00", limit="50")), ACCOUNT, daily, STACK)
+    assert not spend.known
+    assert spend.actual is None
+    assert "counts spend MONTHLY" in (spend.error or "")
+    assert "daily" in (spend.error or "")
+    assert "clamper deploy" in (spend.error or "")
+    assert decide(spend).level == LEVEL_UNKNOWN
+
+
+def test_a_daily_budget_matches_a_daily_limit() -> None:
+    response = budget("12.00", limit="50")
+    response["Budget"]["TimeUnit"] = "DAILY"
+    daily = Limit(id="whole-account", amount_usd=50.0, period="daily")
+    spend = read_spend(stubbed(response), ACCOUNT, daily, STACK)
+    assert spend.known
+    assert spend.actual == 12.0
+
+
 def test_a_non_usd_amount_is_refused_rather_than_compared() -> None:
     response = budget("1.00")
     response["Budget"]["CalculatedSpend"]["ActualSpend"]["Unit"] = "EUR"

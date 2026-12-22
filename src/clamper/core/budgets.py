@@ -50,6 +50,8 @@ class Spend:
     #: a budget edited by hand in the console and a config that says
     #: something else are two different limits and somebody should know.
     budget_amount: float | None = None
+    #: The `TimeUnit` AWS holds for the budget, when it said.
+    time_unit: str | None = None
     error: str | None = None
 
     @property
@@ -97,12 +99,29 @@ def read_spend(clients: Clients, account: str, limit: Limit, stack_name: str) ->
 
     budget = response.get("Budget") or {}
     calculated = budget.get("CalculatedSpend") or {}
+    time_unit = str(budget.get("TimeUnit") or "") or None
+    if time_unit is not None and time_unit != limit.time_unit:
+        # Not a warning, unlike an edited amount. A month's spend compared
+        # with a daily amount clamps on day one; a day's spend compared with
+        # a monthly amount never clamps at all. Either way the number would
+        # be the wrong number, so it is not a number.
+        return Spend(
+            limit=limit,
+            budget_name=name,
+            time_unit=time_unit,
+            error=(
+                f"budget {name} counts spend {time_unit} but clamper.yml says this limit "
+                f"is {limit.period}, so its spend cannot be compared with the amount. "
+                f"Run `clamper deploy` to give the budget the period clamper.yml declares"
+            ),
+        )
     return Spend(
         limit=limit,
         budget_name=name,
         actual=_amount(calculated.get("ActualSpend")),
         forecast=_amount(calculated.get("ForecastedSpend")),
         budget_amount=_amount(budget.get("BudgetLimit")),
+        time_unit=time_unit,
         error=None
         if calculated.get("ActualSpend")
         else (

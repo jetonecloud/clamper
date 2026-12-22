@@ -222,7 +222,7 @@ def budget_checks(config: Config, read_spend: Callable[[Limit], Spend]) -> list[
                 Check(
                     name,
                     PASS,
-                    f"${spend.actual or 0:,.2f} of ${limit.amount_usd:,.2f} this period",
+                    f"${spend.actual or 0:,.2f} of ${limit.amount_usd:,.2f} {limit.period_phrase}",
                 )
             )
     return out
