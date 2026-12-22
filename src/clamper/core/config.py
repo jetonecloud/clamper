@@ -75,6 +75,27 @@ NOTIFICATION_ACTUAL = "actual"
 NOTIFICATION_FORECASTED = "forecasted"
 NOTIFICATION_TYPES = (NOTIFICATION_ACTUAL, NOTIFICATION_FORECASTED)
 
+#: Budget periods, as `clamper.yml` names them, and the `TimeUnit` AWS
+#: Budgets takes for each. A period is calendar-aligned in UTC: a day starts
+#: at midnight, a quarter on the first of January, April, July or October.
+PERIOD_DAILY = "daily"
+PERIOD_MONTHLY = "monthly"
+PERIOD_QUARTERLY = "quarterly"
+PERIOD_ANNUALLY = "annually"
+PERIODS = (PERIOD_DAILY, PERIOD_MONTHLY, PERIOD_QUARTERLY, PERIOD_ANNUALLY)
+TIME_UNITS = {
+    PERIOD_DAILY: "DAILY",
+    PERIOD_MONTHLY: "MONTHLY",
+    PERIOD_QUARTERLY: "QUARTERLY",
+    PERIOD_ANNUALLY: "ANNUALLY",
+}
+
+#: How often the reconcile has to run when a limit is daily. A day's budget
+#: resets at midnight UTC, so a reconcile every 12 or 24 hours could land
+#: on the wrong side of that every time and check a day only once, or never
+#: after the day's spend has been billed.
+MAX_RECONCILE_HOURS_DAILY = 8
+
 SCOPE_ACCOUNT = "account"
 SCOPE_TAG = "tag"
 SCOPE_KINDS = (SCOPE_ACCOUNT, SCOPE_TAG)
@@ -100,6 +121,7 @@ LIMIT_KEYS = frozenset(
         "warn_percent",
         "clamp_percent",
         "notification_type",
+        "period",
         "stages",
     }
 )
@@ -196,7 +218,7 @@ class Stage:
 
 @dataclass(frozen=True)
 class Limit:
-    """One monthly USD limit, and the thresholds on it.
+    """One USD limit per budget period, and the thresholds on it.
 
     Thresholds are percentages rather than amounts because that is what a
     Budgets notification takes, so the number here and the number in the
@@ -209,6 +231,9 @@ class Limit:
     warn_percent: float = DEFAULT_WARN_PERCENT
     clamp_percent: float = DEFAULT_CLAMP_PERCENT
     notification_type: str = NOTIFICATION_ACTUAL
+    #: `daily`, `monthly`, `quarterly` or `annually`. What the amount is per,
+    #: and when Budgets starts counting from zero again.
+    period: str = PERIOD_MONTHLY
     #: Earlier partial clamps, in ascending order, all below `clamp_percent`.
     stages: tuple[Stage, ...] = ()
 
@@ -230,6 +255,11 @@ class Limit:
             if stage.covers(action_id, tags):
                 return stage.at_percent
         return self.clamp_percent
+
+    @property
+    def time_unit(self) -> str:
+        """The Budgets `TimeUnit` for this limit's period."""
+        return TIME_UNITS[self.period]
 
     def budget_name(self, stack_name: str) -> str:
         """The budget AWS will hold for this limit.
@@ -409,6 +439,15 @@ def loads(text: str, *, source: str | None = None, registry: Registry | None = N
     targets = _targets(raw.get("targets"), registry, source)
     limits = _limits(raw.get("limits"), targets.types, source)
     safety = _safety(raw.get("safety"), source)
+    daily = [limit.id for limit in limits if limit.period == PERIOD_DAILY]
+    if daily and safety.reconcile_hours > MAX_RECONCILE_HOURS_DAILY:
+        which = "is a daily limit" if len(daily) == 1 else "are daily limits"
+        raise ConfigError(
+            f"{_where(source)}: {', '.join(daily)} {which} "
+            f"but `safety.reconcile_hours` is {safety.reconcile_hours}. A day's budget "
+            f"resets at midnight UTC, so a daily limit needs a reconcile at least every "
+            f"{MAX_RECONCILE_HOURS_DAILY} hours to be checked more than once a day."
+        )
     notifications = _notifications(raw.get("notifications"), source)
 
     return Config(
@@ -481,6 +520,20 @@ def _limits(raw: Any, enabled: tuple[str, ...], source: str | None) -> tuple[Lim
                 f"{', '.join(NOTIFICATION_TYPES)}, got {notification_type!r}."
             )
 
+        period = str(item.get("period", PERIOD_MONTHLY)).lower()
+        if period not in PERIODS:
+            raise ConfigError(
+                f"{_where(source)}: `{where}.period` must be one of "
+                f"{', '.join(PERIODS)}, got {period!r}."
+            )
+        if period == PERIOD_DAILY and notification_type == NOTIFICATION_FORECASTED:
+            raise ConfigError(
+                f"{_where(source)}: `{where}` is a daily limit with "
+                f"`notification_type: forecasted`. A forecast of one day is a guess "
+                f"about hours Budgets has not billed yet; a daily limit clamps on "
+                f"actual spend. Remove `notification_type` or set it to `actual`."
+            )
+
         limits.append(
             Limit(
                 id=limit_id,
@@ -489,6 +542,7 @@ def _limits(raw: Any, enabled: tuple[str, ...], source: str | None) -> tuple[Lim
                 warn_percent=warn,
                 clamp_percent=clamp,
                 notification_type=notification_type,
+                period=period,
                 stages=_stages(
                     item.get("stages"),
                     f"{where}.stages",

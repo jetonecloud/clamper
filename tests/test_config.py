@@ -615,3 +615,54 @@ def test_a_stage_cannot_name_a_type_that_is_turned_off() -> None:
     )
     with pytest.raises(ConfigError, match="not enabled in `targets.types`"):
         loads(text)
+
+
+# --- periods ------------------------------------------------------------
+
+
+def test_a_limit_is_monthly_unless_it_says_otherwise() -> None:
+    limit = loads(MINIMAL).limits[0]
+    assert limit.period == "monthly"
+    assert limit.time_unit == "MONTHLY"
+
+
+@pytest.mark.parametrize(
+    ("period", "unit"),
+    [
+        ("daily", "DAILY"),
+        ("monthly", "MONTHLY"),
+        ("quarterly", "QUARTERLY"),
+        ("annually", "ANNUALLY"),
+    ],
+)
+def test_each_period_maps_to_its_budgets_time_unit(period: str, unit: str) -> None:
+    limit = loads(MINIMAL + f"    period: {period}\n").limits[0]
+    assert limit.period == period
+    assert limit.time_unit == unit
+
+
+def test_an_unknown_period_is_refused() -> None:
+    with pytest.raises(ConfigError, match="period"):
+        loads(MINIMAL + "    period: weekly\n")
+
+
+def test_a_daily_forecasted_limit_is_refused() -> None:
+    with pytest.raises(ConfigError, match="daily limit with `notification_type: forecasted`"):
+        loads(MINIMAL + "    period: daily\n    notification_type: forecasted\n")
+
+
+def test_a_quarterly_forecasted_limit_is_allowed() -> None:
+    limit = loads(MINIMAL + "    period: quarterly\n    notification_type: forecasted\n").limits[0]
+    assert limit.notification_type == "forecasted"
+
+
+def test_a_daily_limit_needs_a_frequent_reconcile() -> None:
+    """A day resets at midnight; a reconcile every 12 hours checks it twice
+    at best, and every 24 could miss the billed part of every day."""
+    with pytest.raises(ConfigError, match="at least every 8 hours"):
+        loads(MINIMAL + "    period: daily\nsafety:\n  reconcile_hours: 12\n")
+    assert loads(MINIMAL + "    period: daily\nsafety:\n  reconcile_hours: 8\n").limits
+
+
+def test_a_slow_reconcile_is_fine_without_a_daily_limit() -> None:
+    assert loads(MINIMAL + "    period: annually\nsafety:\n  reconcile_hours: 24\n").limits

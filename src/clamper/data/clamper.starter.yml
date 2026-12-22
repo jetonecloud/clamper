@@ -23,13 +23,16 @@ stack_name: clamper
 regions:
   - us-east-1
 
-# Monthly limits in USD. Thresholds are percentages of the amount, the same
-# numbers AWS Budgets uses.
+# Limits in USD, per period. Thresholds are percentages of the amount, the
+# same numbers AWS Budgets uses.
 limits:
   - id: whole-account
     amount_usd: 500
     warn_percent: 80
     clamp_percent: 100
+    # daily, monthly, quarterly or annually. A daily limit catches a runaway
+    # on the day; it needs safety.reconcile_hours of 8 or less.
+    period: monthly
     # Stop part of it earlier: these types, or this tag, or both together.
     # stages:
     #   - at_percent: 85
