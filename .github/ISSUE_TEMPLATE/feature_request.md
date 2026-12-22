@@ -21,7 +21,7 @@ The two questions that decide whether it belongs:
 - **What does a clamp do to somebody at 3am?** Lost data, dropped
   connections, a queue filling up — say what you know.
 
-[`docs/actions.md`](../../docs/actions.md) shows how the existing seven
+[`docs/actions.md`](../../docs/actions.md) shows how the existing eleven
 answer both.
 
 ## Out of scope for v1

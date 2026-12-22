@@ -6,9 +6,10 @@ explains it, and if the two ever disagree the YAML is right and this page is
 a bug.
 
 Each action is a pair of calls, a clamp and its inverse. Fifteen boto3 calls
-in all, pinned by a test (DocumentDB and Neptune use Aurora's two), and every one goes through the single write path in
-`core/actuator.py`. The enforcer's IAM policy is generated from the same rows,
-so the permissions Clamper asks for and the things it can do are one list.
+in all, pinned by a test (DocumentDB and Neptune use Aurora's two), and
+every one goes through the single write path in `core/actuator.py`. The
+enforcer's IAM policy is generated from the same rows, so the permissions
+Clamper asks for and the things it can do are one list.
 
 | Id (for `targets.types`) | Clamp | Release | Records |
 |---|---|---|---|

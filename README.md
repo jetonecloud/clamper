@@ -56,6 +56,7 @@ Other install options are in [`docs/installation.md`](docs/installation.md).
 | Auto Scaling groups | scale to 0 |
 | ECS services | desired count to 0 |
 | RDS instances and Aurora clusters | stop |
+| DocumentDB and Neptune clusters | stop |
 | Lambda functions | reserved concurrency to 0 |
 | SageMaker notebook instances | stop |
 | Redshift clusters | pause |

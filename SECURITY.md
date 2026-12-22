@@ -13,7 +13,7 @@ the policy and the summary.
   resources goes through `Actuator.invoke` in
   [`core/actuator.py`](src/clamper/core/actuator.py), which takes the boto3
   method from [`actions.yml`](src/clamper/data/actions.yml) by action id and
-  never from its caller. Fifteen methods in all: nine clamps and their
+  never from its caller. Fifteen methods in all: eleven clamps and their
   inverses, some of which share a method.
   [`tests/test_safety.py`](tests/test_safety.py) asserts that no boto3 method
   name appears anywhere in the Python source, that dynamic dispatch happens
