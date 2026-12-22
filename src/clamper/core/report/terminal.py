@@ -53,7 +53,9 @@ def render(report: model.Report) -> str:
             )
             if limit.forecast_usd is not None:
                 out.append(f"      forecast {money(limit.forecast_usd)}")
-            elif limit.level != "unknown":
+            elif limit.level != "unknown" and limit.period != "daily":
+                # A daily limit is never forecasted, so "not yet" would be
+                # promising something that is not coming.
                 out.append("      forecast not available yet (AWS needs ~5 weeks of history)")
             if limit.level == "unknown":
                 out.append(f"      {ascii_only(limit.reason)}")

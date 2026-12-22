@@ -184,6 +184,13 @@ def test_a_monthly_limit_reads_as_before_and_others_name_their_period() -> None:
     assert f"{LIMIT.scope}, daily" in markdown.render(report(limits=(daily,)))
 
 
+def test_a_daily_limit_does_not_wait_for_a_forecast() -> None:
+    monthly = terminal.render(report())
+    daily = terminal.render(report(limits=(replace(LIMIT, period="daily"),)))
+    assert "forecast not available yet" in monthly
+    assert "forecast not available yet" not in daily
+
+
 # --- stages -------------------------------------------------------------
 
 AT_STAGE = replace(
