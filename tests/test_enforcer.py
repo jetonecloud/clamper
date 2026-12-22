@@ -57,6 +57,7 @@ def run(
     spend: float | None,
     ledger: MemoryLedger | None = None,
     trigger: str = TRIGGER_SCHEDULE,
+    now: datetime | None = None,
 ) -> tuple[Outcome, MemoryLedger]:
     chosen = ledger or MemoryLedger()
     registry = load_registry()
@@ -72,6 +73,7 @@ def run(
         ),
         actor="test",
         trigger=trigger,
+        now=now,
     )
     return outcome, chosen
 
@@ -165,6 +167,45 @@ def test_dry_run_does_not_repeat_itself_within_the_month(clients_moto: Any, moto
     assert again.report.clamp_id is None
     assert len(ledger.history()) == 1
     assert any("already reported" in note for note in again.report.notes)
+
+
+def daily(mode: str = "dry-run") -> Config:
+    return loads(
+        f"version: 1\nmode: {mode}\nregions: [{REGION}]\n"
+        "limits:\n  - id: burn-rate\n    amount_usd: 100\n    period: daily\n"
+    )
+
+
+def test_a_daily_dry_run_is_told_again_the_next_day(clients_moto: Any, moto_ec2: Any) -> None:
+    """A daily limit breached tomorrow is a new breach, not a repeat."""
+    launch(moto_ec2, tags=MANAGED)
+    monday = datetime(2026, 12, 21, 9, tzinfo=UTC)
+    _, ledger = run(clients_moto, daily(), spend=150.0, now=monday)
+    later, _ = run(
+        clients_moto, daily(), spend=150.0, ledger=ledger, now=monday + timedelta(hours=6)
+    )
+    tuesday, _ = run(
+        clients_moto, daily(), spend=150.0, ledger=ledger, now=monday + timedelta(days=1)
+    )
+
+    assert later.notify is False and later.report.clamp_id is None
+    assert tuesday.notify is True and tuesday.report.clamp_id is not None
+    assert len(ledger.history()) == 2
+
+
+def test_a_monthly_dry_run_is_not_told_again_the_next_day(clients_moto: Any, moto_ec2: Any) -> None:
+    launch(moto_ec2, tags=MANAGED)
+    monday = datetime(2026, 12, 21, 9, tzinfo=UTC)
+    _, ledger = run(clients_moto, config("dry-run"), spend=150.0, now=monday)
+    tuesday, _ = run(
+        clients_moto, config("dry-run"), spend=150.0, ledger=ledger, now=monday + timedelta(days=1)
+    )
+    january, _ = run(
+        clients_moto, config("dry-run"), spend=150.0, ledger=ledger, now=monday + timedelta(days=11)
+    )
+
+    assert tuesday.report.clamp_id is None
+    assert january.report.clamp_id is not None
 
 
 def test_protected_and_own_resources_are_not_touched(clients_moto: Any, moto_ec2: Any) -> None:

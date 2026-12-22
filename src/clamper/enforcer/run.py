@@ -309,22 +309,26 @@ def _reported_this_period(
     targets: tuple[Candidate, ...],
     moment: datetime,
 ) -> bool:
-    """A dry run already recorded these same targets for these limits this
-    month.
+    """A dry run already recorded these same targets for these limits in the
+    current budget period.
 
     Without this, a dry-run account over budget would get the same "would
-    clamp" email four times a day until the month ended, and people stop
+    clamp" email four times a day until the period ended, and people stop
     reading an email that arrives four times a day. In enforce mode the
     question does not arise: a clamped resource is stopped, so the next run
     finds it already stopped and has nothing new to do.
+
+    With several limits breached, the shortest period decides: a daily limit
+    breached again tomorrow is a new breach, and is told, even while a
+    monthly limit is still the same breach it was yesterday.
     """
-    period = moment.strftime("%Y-%m")
+    since = max(limit.period_start(moment) for limit in breached)
     limit_ids = ",".join(limit.id for limit in breached)
     wanted = {candidate.target.key for candidate in targets}
     for header in ledger.history(limit=20):
         if not header.dry_run or header.limit_id != limit_ids:
             continue
-        if not header.created_at.startswith(period):
+        if _parsed(header.created_at) < since:
             continue
         recorded = {
             entry.target.key for entry in ledger.entries_for(header.clamp_id) if entry.dry_run
@@ -332,6 +336,16 @@ def _reported_this_period(
         if wanted <= recorded:
             return True
     return False
+
+
+def _parsed(created_at: str) -> datetime:
+    """A ledger timestamp. One that does not parse counts as long ago, so
+    it can never hide a breach from being told."""
+    try:
+        parsed = datetime.fromisoformat(created_at)
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 # --- 1. settling pending entries ----------------------------------------
@@ -510,7 +524,7 @@ def _notes(
         )
     if already_reported:
         notes.append(
-            "These targets were already reported as would-clamp this month, so this run "
-            "recorded nothing new and sent nothing."
+            "These targets were already reported as would-clamp in this budget period, "
+            "so this run recorded nothing new and sent nothing."
         )
     return tuple(notes)

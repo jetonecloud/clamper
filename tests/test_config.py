@@ -666,3 +666,23 @@ def test_a_daily_limit_needs_a_frequent_reconcile() -> None:
 
 def test_a_slow_reconcile_is_fine_without_a_daily_limit() -> None:
     assert loads(MINIMAL + "    period: annually\nsafety:\n  reconcile_hours: 24\n").limits
+
+
+@pytest.mark.parametrize(
+    ("period", "start"),
+    [
+        ("daily", "2026-08-14T00:00:00+00:00"),
+        ("monthly", "2026-08-01T00:00:00+00:00"),
+        ("quarterly", "2026-07-01T00:00:00+00:00"),
+        ("annually", "2026-01-01T00:00:00+00:00"),
+    ],
+)
+def test_a_period_starts_on_its_calendar_boundary_in_utc(period: str, start: str) -> None:
+    from datetime import datetime
+
+    limit = loads(MINIMAL + f"    period: {period}\n").limits[0]
+    moment = datetime.fromisoformat("2026-08-14T23:30:00-05:00")  # 04:30 UTC on the 15th
+    expected = datetime.fromisoformat(start)
+    if period == "daily":
+        expected = expected.replace(day=15)
+    assert limit.period_start(moment) == expected

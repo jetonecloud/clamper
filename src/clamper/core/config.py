@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -268,6 +269,22 @@ class Limit:
     def time_unit(self) -> str:
         """The Budgets `TimeUnit` for this limit's period."""
         return TIME_UNITS[self.period]
+
+    def period_start(self, moment: datetime) -> datetime:
+        """When the budget period containing `moment` began, in UTC.
+
+        Budgets periods are calendar periods: midnight, the first of the
+        month, the first of January, April, July or October, the first of
+        January.
+        """
+        start = moment.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        if self.period == PERIOD_DAILY:
+            return start
+        if self.period == PERIOD_MONTHLY:
+            return start.replace(day=1)
+        if self.period == PERIOD_QUARTERLY:
+            return start.replace(month=(start.month - 1) // 3 * 3 + 1, day=1)
+        return start.replace(month=1, day=1)
 
     @property
     def period_phrase(self) -> str:
