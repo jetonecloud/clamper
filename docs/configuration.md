@@ -71,7 +71,8 @@ limits:
 | Key | Default | Meaning |
 |---|---|---|
 | `id` | required | Lowercase letters, digits and hyphens. Unique. Becomes part of the budget's name. |
-| `amount_usd` | required | The monthly limit in US dollars. |
+| `amount_usd` | required | The limit in US dollars, per `period`. |
+| `period` | `monthly` | `daily`, `monthly`, `quarterly` or `annually`. See [below](#period). |
 | `warn_percent` | `80` | A warning notification at this percentage of the amount. |
 | `clamp_percent` | `100` | Clamp at this percentage. Above 100 is allowed — "clamp at 120%" is a real policy — up to 1000. Must not be below `warn_percent`. |
 | `notification_type` | `actual` | `actual` or `forecasted`. See below. |
@@ -90,6 +91,52 @@ therefore a replacement, not an edit.
 of history before it produces a forecast, and a forecast-triggered limit on
 a new account never fires — with nothing to tell you so. The scheduled
 reconcile reads actual spend either way.
+
+### `period`
+
+What `amount_usd` is per, and when the spend goes back to zero. Periods are
+calendar periods in UTC, as AWS Budgets defines them: a day starts at
+midnight, a quarter on the first of January, April, July or October.
+
+```yaml
+limits:
+  - id: whole-account
+    amount_usd: 3000            # monthly, the default
+  - id: burn-rate
+    amount_usd: 200
+    period: daily
+  - id: research-grant
+    amount_usd: 40000
+    period: annually
+    scope: {kind: tag, tag: project, value: grant-7}
+```
+
+**A daily limit catches a runaway on the day.** Against a $3,000 monthly
+limit, a mistake costing $400 a day runs for a week before anything stops it.
+A $200 daily limit beside it stops it on the first day, within the hours
+Budgets takes to see the spend.
+
+- **It is hours behind, like every limit.** Budgets refreshes up to three
+  times a day, so a day's figure is incomplete until well into the next day,
+  by which time the day has reset. A daily limit catches sustained spending,
+  not a spike that is over in an hour.
+- **It needs `safety.reconcile_hours` of 8 or less**, so that each day is
+  checked more than once. A config with a daily limit and a slower reconcile
+  is refused.
+- **It cannot be `forecasted`.** A forecast of one day is a guess about
+  hours not yet billed. A daily limit clamps on actual spend.
+- **A clamp outlasts the day.** What a daily limit stopped stays stopped
+  after midnight, until somebody releases it. `clamper release` says when
+  the day resets and suggests a pause of exactly that long.
+
+Quarterly and annual limits suit a fixed allocation, such as a grant or a
+quarter's budget for a team. All four can have stages and either scope.
+
+**Changing a period needs a deploy.** Until `clamper deploy` updates the
+budget, AWS keeps counting the old period, and the spend it reports cannot
+be compared with the new amount. `clamper status`, `plan`, `clamp` and
+`doctor` report the limit as unknown, and exit 2, rather than compare a
+month's spend with a day's limit.
 
 **A tag scope needs an activated cost allocation tag.** The budget filters
 on `user:<tag>$<value>`, which only works once the tag is activated in the

@@ -79,6 +79,7 @@ tool.
 | An action, method or ARN named in the config | **Rejected.** There is no config key that names a boto3 method, an IAM action or a resource ARN to call. Types are referenced by action **id** and the id is looked up in `actions.yml`; an unknown id is a load error. |
 | `types: [ec2-terminate]` | **Rejected.** No such row exists and none can: the registry refuses to load a destructive verb. |
 | `protect_tag: ""` to disable protection | **Rejected.** An empty or whitespace tag key fails validation. |
+| `period: daily` on a limit sized for a month | **Possible, and the same residual risk** as a low amount: a $3,000 daily limit is a higher bar, a $100 daily limit sized like a monthly one is a lower one. Visible in the diff and in every report, which name the period. Until it is deployed, the budget still counts the old period and the limit is reported unknown rather than compared. |
 | `max_actions_per_run: 100000` | **Accepted, and visible.** The cap is the user's to set. It is reported in `plan`, `status` and every notification, so a raised cap is not a quiet one. |
 | A stage that clamps something never opted in | **Not possible.** A stage filters targets that already passed opt-in, scope and protection. It can make a clamp earlier, not wider. |
 | `include_untagged: true` | **Rejected unless** `untagged_acknowledgement` is also the exact sentence. Two keys, one of them a sentence a reviewer will notice in a diff. |
@@ -357,6 +358,9 @@ Please report these (see [`SECURITY.md`](../SECURITY.md)):
 - **Any way to exceed `max_actions_per_run`** other than a person running
   `clamper clamp --yes`, which is the documented override and is said in
   that run's report. The enforcer never passes it.
+- **A spend compared with an amount for a different period**: a budget
+  counting one period decided against a limit declaring another, in any
+  command or in the enforcer.
 - **A failed or unknown-outcome clamp being reported as done**, in any output
   format or notification. Same class of issue as a failed Crosswind scan
   reported as clean: the entire value of the tool is that "stopped 14

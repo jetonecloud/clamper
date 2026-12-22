@@ -169,11 +169,38 @@ month**. If the Lambda was mid-deploy, throttled, or had a bug that run, the
 clamp would never fire again until the first of the next month — and nothing
 would say so.
 
+A daily limit gets one chance per day rather than per month, which is better
+and still not enough on its own.
+
 That is why the EventBridge reconcile schedule is not a nicety. It is the
 primary guarantee and SNS is the latency optimisation. The schedule also
 covers the three other cases where one-shot delivery is not enough: a limit
 added after the alert already fired, a resource created after the clamp, and
 an RDS instance AWS restarted on its own (below).
+
+### Periods
+
+A budget's `TimeUnit` is `DAILY`, `MONTHLY`, `QUARTERLY` or `ANNUALLY`, and
+each limit's `period` picks one. Clamper does not do period arithmetic for
+the spend: `DescribeBudget` reports what AWS has counted for the current
+period, whatever it is. Three places do need to know where a period starts
+and ends, and `Limit.period_start` and `period_end` give them the UTC
+calendar boundary:
+
+- **The dry-run de-duplication** (see [Notifications](#notifications)): a
+  breach is told once per period, the shortest among the limits breached.
+- **The release warning.** A daily breach ends by itself at midnight UTC, so
+  the release says when and suggests a pause of that length rather than a
+  day.
+- **The deployed budget check.** `read_spend` compares the budget's
+  `TimeUnit` with the config. An edited amount is a warning, because the
+  figure is still the right figure. A different period makes the figure the
+  wrong one, so the spend is reported as unknown and nothing is decided on
+  it.
+
+A daily limit with a reconcile every 12 or 24 hours is refused at load:
+with the day resetting at midnight, it would be checked once a day at best,
+and maybe only before the day's spend is billed.
 
 ### Forecasts need history
 
@@ -895,11 +922,12 @@ When one goes out, decided in `reconcile()` so the Lambda and a hand-run
   topic once per threshold per period; the schedule runs four times a day.
   Warning on every scheduled run would send the same email 120 times a
   month, and people stop reading an email like that.
-- **In dry-run, once per month per set of targets.** A dry-run account over
-  budget would otherwise get the same "would clamp" email on every
-  reconcile until the month ended. If the same limits would clamp the same
-  targets as a dry run already recorded this month, the run records nothing
-  new and sends nothing.
+- **In dry-run, once per budget period per set of targets.** A dry-run
+  account over budget would otherwise get the same "would clamp" email on
+  every reconcile until the period ended. If the same limits would clamp the
+  same targets as a dry run already recorded in this period, the run records
+  nothing new and sends nothing. With several limits breached, the shortest
+  period decides, so a daily breach is told every day it happens.
 - **A breach during a pause**, when Budgets rang. The subject says the limit is
   not being enforced, and until when.
 - **Errors** when Budgets rang, or when a limit is breached — the cases in
