@@ -1,13 +1,13 @@
 """RDS: DB instances, and the clusters of the engines on the RDS cluster API.
 
-Aurora and DocumentDB clusters, stopped, and started again if Clamper
+Aurora, DocumentDB and Neptune clusters, stopped, and started again if Clamper
 stopped them. One module because they share a client, a tag shape and the
 one fact about RDS that shapes everything else:
 
 > "If you don't manually start your DB instance after it is stopped for seven
 > consecutive days, RDS automatically starts your DB instance for you."
 
-DocumentDB documents the same seven days for its clusters. So a clamp here
+DocumentDB and Neptune document the same seven days for their clusters. So a clamp here
 has a seven-day shelf life. Every row in `actions.yml` for this module
 carries `restart_after_days: 7`, and the reconcile run reads `live_state` for
 every entry still `clamped`, re-stops anything AWS started, and **says so in
@@ -283,3 +283,19 @@ class DocumentDbClusterHandler(ClusterHandler):
 
     def claims(self, engine: str) -> bool:
         return engine == "docdb"
+
+
+@register
+class NeptuneClusterHandler(ClusterHandler):
+    """Amazon Neptune clusters, which live in the RDS cluster API.
+
+    Engine `neptune` in `DescribeDBClusters`, stopped and started with
+    Aurora's calls, and restarted by AWS after seven days like the rest. No
+    price: provisioned members are named but not sized, and serverless
+    capacity is a range.
+    """
+
+    action_id = "neptune-cluster"
+
+    def claims(self, engine: str) -> bool:
+        return engine == "neptune"

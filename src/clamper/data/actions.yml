@@ -303,6 +303,42 @@ actions:
         action. A secondary cluster in a global cluster cannot be stopped;
         AWS refuses, and the refusal is reported as not clamped.
 
+  - id: neptune-cluster
+    title: Neptune cluster
+    client: rds
+    identifier: DBClusterIdentifier
+    identifier_pattern: '^[A-Za-z][A-Za-z0-9-]{0,62}$'
+    arn_pattern: "arn:aws:rds:*:{account}:cluster:*"
+    tag_condition: "aws:ResourceTag/"
+    reversible: true
+    restart_after_days: 7
+    discover:
+      - rds:DescribeDBClusters
+      - rds:ListTagsForResource
+    records:
+      - status
+    # Neptune, like DocumentDB, is on the RDS cluster API: engine `neptune`
+    # in DescribeDBClusters, rds:* in IAM, and Aurora's two calls.
+    clamp:
+      method: stop_db_cluster
+      iam: rds:StopDBCluster
+      params: [DBClusterIdentifier]
+    release:
+      method: start_db_cluster
+      iam: rds:StartDBCluster
+      params: [DBClusterIdentifier]
+    notes:
+      - >-
+        AWS restarts a stopped Neptune cluster after 7 consecutive days. The
+        reconcile run re-stops it.
+      - >-
+        Storage and backup storage keep billing. The stop takes the member
+        instances' compute to zero, serverless capacity included.
+      - >-
+        Neptune Analytics graphs use a different API and are not found by
+        this action. A secondary cluster in a global database cannot be
+        stopped; AWS refuses, and the refusal is reported as not clamped.
+
   - id: lambda-function
     title: Lambda function
     client: lambda

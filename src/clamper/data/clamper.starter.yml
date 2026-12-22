@@ -56,6 +56,7 @@ targets:
     - rds-instance
     - aurora-cluster
     - documentdb-cluster
+    - neptune-cluster
     - lambda-function
     - sagemaker-notebook
     - redshift-cluster
