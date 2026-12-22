@@ -27,6 +27,7 @@ from clamper.core.ledger import (
 )
 from clamper.core.release import (
     OUTCOME_CONFLICT,
+    OUTCOME_FAILED,
     OUTCOME_GONE,
     OUTCOME_NOT_ACTIVE,
     OUTCOME_RELEASED,
@@ -153,6 +154,31 @@ def test_a_resource_that_is_gone_is_never_reported_released(
     assert outcome.needs_attention
     assert outcome.entry.status == STATUS_RELEASE_FAILED
     assert outcome.entry.error_code == "ResourceGone"
+    assert ledger.active() == ()
+
+
+def test_a_release_aws_refused_can_be_tried_again(clients_moto: Any, moto_ec2: Any) -> None:
+    """The instance is still stopped, so the entry has to stay releasable: a
+    throttled call must not leave a clamp nothing can undo."""
+    ledger, entry = clamp_one(clients_moto, moto_ec2)
+    (refused,) = release(
+        [entry],
+        clients=clients_moto,
+        ledger=ledger,
+        actuator=_Refuses(),  # type: ignore[arg-type]
+    )
+    assert refused.outcome == OUTCOME_FAILED
+    assert [item.status for item in ledger.active()] == [STATUS_RELEASE_FAILED]
+
+    (again,) = release(
+        ledger.active(),
+        clients=clients_moto,
+        ledger=ledger,
+        actuator=Actuator(clients_moto, dry_run=False),
+    )
+    assert again.outcome == OUTCOME_RELEASED
+    assert again.entry.error_code is None
+    assert state_of(moto_ec2, entry.target.target_id) == "running"
     assert ledger.active() == ()
 
 
@@ -289,6 +315,17 @@ class _NoCalls:
 
     def invoke(self, call: Any) -> Any:
         raise AssertionError(f"no call should have been built, got {call}")
+
+
+class _Refuses:
+    """An actuator stand-in AWS throttles."""
+
+    dry_run = False
+
+    def invoke(self, call: Any) -> Any:
+        from clamper.core.actuator import Result
+
+        return Result(call=call, ok=False, error_code="Throttling", error_message="Rate exceeded")
 
 
 # --- a daily breach ends by itself --------------------------------------

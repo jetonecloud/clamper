@@ -8,9 +8,10 @@ release.
 
 The order of checks for one entry, and why each is there:
 
-1. **It is active.** Only a `clamped` entry has something to restore. A
-   `failed` or `dry-run` entry never stopped anything, and releasing one
-   would start a resource Clamper never stopped.
+1. **It is active.** Only a `clamped` entry, or one whose last release AWS
+   refused, has something to restore. A `failed` or `dry-run` entry never
+   stopped anything, and releasing one would start a resource Clamper never
+   stopped.
 2. **Its identifiers have the declared shape.** A ledger entry is untrusted
    input — the threat model covers somebody with write access to the table
    — so the target id is checked against the action's `identifier_pattern`
@@ -29,7 +30,7 @@ The order of checks for one entry, and why each is there:
 
 Then the call goes through the actuator like every other write, and the
 ledger records the outcome. A failed release stays visible as
-`release-failed` rather than reverting to `clamped`.
+`release-failed` rather than reverting to `clamped`, and can be tried again.
 
 Importable inside a Lambda.
 """
@@ -47,7 +48,7 @@ from clamper.core.actions import Registry, UnknownAction, load_registry
 from clamper.core.actuator import Actuator, Call, Result
 from clamper.core.config import MODE_DRY_RUN, MODE_ENFORCE, PERIOD_DAILY, REGION
 from clamper.core.decide import Decision
-from clamper.core.ledger import Entry, LedgerStore
+from clamper.core.ledger import CODE_GONE, Entry, LedgerStore
 from clamper.core.pause import Pause
 from clamper.core.report import lines, model
 from clamper.core.resources import handler_for
@@ -187,7 +188,7 @@ def _release_one(
                 entry,
                 _synthetic(
                     entry,
-                    code="ResourceGone",
+                    code=CODE_GONE,
                     message="the resource no longer exists; nothing to restore",
                 ),
             )

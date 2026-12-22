@@ -87,8 +87,15 @@ STATUSES = (
 )
 
 #: Statuses that mean a resource is currently stopped by Clamper and has
-#: something to restore. The only input to `clamper release --all`.
-ACTIVE_STATUSES = (STATUS_CLAMPED,)
+#: something to restore. The only input to `clamper release --all`. A release
+#: AWS refused is one: the resource is still stopped, and closing the entry
+#: would leave it with no way back through Clamper.
+ACTIVE_STATUSES = (STATUS_CLAMPED, STATUS_RELEASE_FAILED)
+
+#: The error code of a `release-failed` entry with nothing left to restore,
+#: because the resource was deleted. Such an entry is closed, not retried.
+CODE_GONE = "ResourceGone"
+CLOSED_CODES = frozenset({CODE_GONE})
 
 #: Statuses where Clamper does not know whether the resource is stopped.
 #: Reported separately from both success and failure, and they make the exit
@@ -162,7 +169,9 @@ class Entry:
 
     @property
     def active(self) -> bool:
-        return self.status in ACTIVE_STATUSES
+        return self.status in ACTIVE_STATUSES and not (
+            self.status == STATUS_RELEASE_FAILED and self.error_code in CLOSED_CODES
+        )
 
     @property
     def outcome_unknown(self) -> bool:
@@ -489,7 +498,7 @@ class Ledger:
         A failed release stays visible as `RELEASE_FAILED` rather than
         reverting to `CLAMPED`, because "we tried to put this back and could
         not" is a different thing to tell somebody than "this is still
-        stopped".
+        stopped". It is still active, so the release can be tried again.
         """
         released = _replace(
             entry,
@@ -542,7 +551,7 @@ class Ledger:
         never pruned gets slower every month and this is the query
         `clamper status` makes every time.
         """
-        return self._entries_with(ACTIVE_STATUSES)
+        return tuple(entry for entry in self._entries_with(ACTIVE_STATUSES) if entry.active)
 
     def pending(self) -> tuple[Entry, ...]:
         """Entries whose outcome is unknown: a run died between record and

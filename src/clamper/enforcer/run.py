@@ -416,7 +416,9 @@ def _restop(
             action = registry.get(entry.target.action_id)
         except KeyError:
             continue
-        if not action.restarts_itself:
+        # Not one somebody has tried to release: if it is running now, that is
+        # what they wanted, whatever AWS answered at the time.
+        if not action.restarts_itself or not entry.clamped:
             continue
         try:
             live = live_state(entry)
