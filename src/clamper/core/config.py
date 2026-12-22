@@ -105,6 +105,13 @@ PERIOD_PHRASES = {
 #: after the day's spend has been billed.
 MAX_RECONCILE_HOURS_DAILY = 8
 
+#: Who puts back what a limit stopped: a person, or the enforcer once the
+#: budget period the clamp was made in has ended. Manual is the default,
+#: because starting things is a decision too.
+RELEASE_MANUAL = "manual"
+RELEASE_PERIOD_END = "period-end"
+RELEASES = (RELEASE_MANUAL, RELEASE_PERIOD_END)
+
 SCOPE_ACCOUNT = "account"
 SCOPE_TAG = "tag"
 SCOPE_KINDS = (SCOPE_ACCOUNT, SCOPE_TAG)
@@ -131,6 +138,7 @@ LIMIT_KEYS = frozenset(
         "clamp_percent",
         "notification_type",
         "period",
+        "release",
         "stages",
     }
 )
@@ -243,6 +251,9 @@ class Limit:
     #: `daily`, `monthly`, `quarterly` or `annually`. What the amount is per,
     #: and when Budgets starts counting from zero again.
     period: str = PERIOD_MONTHLY
+    #: `manual`, or `period-end`: the enforcer releases this limit's clamps
+    #: itself after the budget has reset.
+    release: str = RELEASE_MANUAL
     #: Earlier partial clamps, in ascending order, all below `clamp_percent`.
     stages: tuple[Stage, ...] = ()
 
@@ -264,6 +275,10 @@ class Limit:
             if stage.covers(action_id, tags):
                 return stage.at_percent
         return self.clamp_percent
+
+    @property
+    def releases_itself(self) -> bool:
+        return self.release == RELEASE_PERIOD_END
 
     @property
     def time_unit(self) -> str:
@@ -574,6 +589,15 @@ def _limits(raw: Any, enabled: tuple[str, ...], source: str | None) -> tuple[Lim
                 f"actual spend. Remove `notification_type` or set it to `actual`."
             )
 
+        # A bare string on purpose. `release: true` would not say when.
+        release = item.get("release", RELEASE_MANUAL)
+        if release not in RELEASES:
+            raise ConfigError(
+                f"{_where(source)}: `{where}.release` must be one of "
+                f"{', '.join(RELEASES)}, got {release!r}. `period-end` has the enforcer "
+                f"put back what this limit stopped once its budget resets."
+            )
+
         limits.append(
             Limit(
                 id=limit_id,
@@ -583,6 +607,7 @@ def _limits(raw: Any, enabled: tuple[str, ...], source: str | None) -> tuple[Lim
                 clamp_percent=clamp,
                 notification_type=notification_type,
                 period=period,
+                release=release,
                 stages=_stages(
                     item.get("stages"),
                     f"{where}.stages",

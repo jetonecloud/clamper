@@ -33,6 +33,9 @@ limits:
     # daily, monthly, quarterly or annually. A daily limit catches a runaway
     # on the day; it needs safety.reconcile_hours of 8 or less.
     period: monthly
+    # manual: what this limit stops stays stopped until somebody releases it.
+    # period-end: the enforcer puts it back once the budget has reset.
+    release: manual
     # Stop part of it earlier: these types, or this tag, or both together.
     # stages:
     #   - at_percent: 85

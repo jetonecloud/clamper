@@ -656,6 +656,24 @@ def test_a_quarterly_forecasted_limit_is_allowed() -> None:
     assert limit.notification_type == "forecasted"
 
 
+def test_a_limit_is_released_by_a_person_unless_it_says_otherwise() -> None:
+    (default, automatic) = loads(
+        "version: 1\nlimits:\n"
+        "  - {id: a, amount_usd: 100}\n"
+        "  - {id: b, amount_usd: 100, period: daily, release: period-end}\n"
+    ).limits
+    assert default.release == "manual" and not default.releases_itself
+    assert automatic.releases_itself
+
+
+@pytest.mark.parametrize("value", ["auto", "true", "Period-End", "[manual]"])
+def test_an_unknown_release_is_refused(value: str) -> None:
+    """Read as manual, a typo would leave things stopped that somebody
+    expected back. Read as automatic, it would start things."""
+    with pytest.raises(ConfigError, match=r"limits\[0\]\.release"):
+        loads(f"version: 1\nlimits:\n  - id: a\n    amount_usd: 1\n    release: {value}\n")
+
+
 def test_a_daily_limit_needs_a_frequent_reconcile() -> None:
     """A day resets at midnight; a reconcile every 12 hours checks it twice
     at best, and every 24 could miss the billed part of every day."""
